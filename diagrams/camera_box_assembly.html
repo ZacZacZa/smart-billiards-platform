@@ -97,22 +97,20 @@
     <text x="130" y="90" text-anchor="end" fill="#444" font-size="7" transform="rotate(90,130,90)">→ Face 1</text>
     <text x="69" y="165" text-anchor="middle" fill="#444" font-size="7">↓ toward Face 4 (controls)</text>
 
-    <!-- OLED PCB  33.7×35.5 mm → 84×89 px
-         Shifted:  toward TOP  (Face 3 direction)
-                   toward RIGHT (Face 1 direction) -->
-    <rect x="45" y="35" width="84" height="89" fill="none" stroke="#3a6f9f" stroke-width="1" stroke-dasharray="3,2" rx="2"/>
-    <text x="87" y="130" text-anchor="middle" fill="#3a6f9f" font-size="7">SH1106 PCB</text>
-    <text x="87" y="139" text-anchor="middle" fill="#3a6f9f" font-size="7">33.7×35.5 mm</text>
+    <!-- OLED PCB  35.5×33.7 mm → 89×84 px  (rotated 90°: longer 35.5 mm now horizontal)
+         Shifted toward TOP (Face 3) and RIGHT (Face 1) -->
+    <rect x="44" y="10" width="89" height="84" fill="none" stroke="#3a6f9f" stroke-width="1" stroke-dasharray="3,2" rx="2"/>
+    <text x="88" y="104" text-anchor="middle" fill="#3a6f9f" font-size="7">SH1106 PCB  35.5×33.7 mm</text>
 
-    <!-- OLED viewing cutout  31×16 mm → 78×40 px
-         Toward bottom of PCB = screen bottom faces right (Face 1) -->
-    <rect x="47" y="78" width="78" height="40" fill="#001a2a" stroke="#00cfff" stroke-width="2" rx="1"/>
-    <text x="86" y="95" text-anchor="middle" fill="#00cfff" font-size="8">OLED</text>
-    <text x="86" y="106" text-anchor="middle" fill="#888" font-size="7">31×16 mm</text>
+    <!-- Viewing cutout  16×31 mm → 40×78 px  (portrait window after 90° rotation)
+         Right side of PCB = screen bottom faces Face 1 (right edge) -->
+    <rect x="88" y="13" width="40" height="78" fill="#001a2a" stroke="#00cfff" stroke-width="2" rx="1"/>
+    <text x="108" y="47" text-anchor="middle" fill="#00cfff" font-size="8">OLED</text>
+    <text x="108" y="58" text-anchor="middle" fill="#888" font-size="6">16×31 mm</text>
 
     <!-- Arrow: screen bottom → Face 1 (right edge) -->
-    <text x="130" y="99" text-anchor="end" fill="#00cfff" font-size="7">screen</text>
-    <text x="130" y="108" text-anchor="end" fill="#00cfff" font-size="7">bottom →</text>
+    <text x="132" y="52" text-anchor="end" fill="#00cfff" font-size="7">bottom →</text>
+    <text x="132" y="61" text-anchor="end" fill="#00cfff" font-size="7">Face 1</text>
   </g>
 
   <!-- ══════════════════════════════════════════════════════════════

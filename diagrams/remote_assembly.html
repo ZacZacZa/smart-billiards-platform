@@ -76,16 +76,32 @@
   </g>
 
   <!-- ══════════════════════════════════════════════════════════════
-       FACE 5  — Left short end  68×55 mm → 138×170 px
+       FACE 5  — OLED end  68×55 mm → 138×170 px
        In the net: 55 mm wide (138 px) × 68 mm tall (170 px)
-       Completely empty — grip surface.
+       OLED same orientation as Camera Box Face 5:
+         PCB 35.5×33.7 mm → 89×84 px (longer side horizontal in net)
+         RIGHT edge = Face 1 side (screen bottom)
+         TOP = Face 3 side (screen positioned toward)
        ══════════════════════════════════════════════════════════════ -->
   <g transform="translate(15,153)">
-    <rect width="138" height="170" fill="#091809" stroke="#2a6a2a" stroke-width="2" stroke-dasharray="6,4" rx="3"/>
-    <text x="69" y="11" text-anchor="middle" fill="#2a6a2a" font-size="9" font-weight="bold">FACE 5</text>
-    <text x="69" y="21" text-anchor="middle" fill="#2a6a2a" font-size="7">68 × 55 mm</text>
-    <text x="69" y="90" text-anchor="middle" fill="#2a6a2a" font-size="11">NOTHING</text>
-    <text x="69" y="104" text-anchor="middle" fill="#1a4a1a" font-size="8">Grip surface</text>
+    <rect width="138" height="170" fill="#1a1228" stroke="#00cfff" stroke-width="2" rx="3"/>
+    <text x="69" y="11" text-anchor="middle" fill="#00cfff" font-size="9" font-weight="bold">FACE 5 — OLED</text>
+    <text x="69" y="21" text-anchor="middle" fill="#888" font-size="7">68 × 55 mm</text>
+    <!-- edge labels -->
+    <text x="69" y="30" text-anchor="middle" fill="#2a6a2a" font-size="7">↑ toward Face 3</text>
+    <text x="130" y="90" text-anchor="end" fill="#444" font-size="7" transform="rotate(90,130,90)">→ Face 1</text>
+    <text x="69" y="165" text-anchor="middle" fill="#444" font-size="7">↓ toward Face 4</text>
+
+    <!-- OLED PCB  35.5×33.7 mm → 89×84 px  (rotated 90°) -->
+    <rect x="44" y="10" width="89" height="84" fill="none" stroke="#3a6f9f" stroke-width="1" stroke-dasharray="3,2" rx="2"/>
+    <text x="88" y="104" text-anchor="middle" fill="#3a6f9f" font-size="7">SH1106 PCB  35.5×33.7 mm</text>
+
+    <!-- Viewing cutout  16×31 mm → 40×78 px -->
+    <rect x="88" y="13" width="40" height="78" fill="#001a2a" stroke="#00cfff" stroke-width="2" rx="1"/>
+    <text x="108" y="47" text-anchor="middle" fill="#00cfff" font-size="8">OLED</text>
+    <text x="108" y="58" text-anchor="middle" fill="#888" font-size="6">16×31 mm</text>
+    <text x="132" y="52" text-anchor="end" fill="#00cfff" font-size="7">bottom →</text>
+    <text x="132" y="61" text-anchor="end" fill="#00cfff" font-size="7">Face 1</text>
   </g>
 
   <!-- ══════════════════════════════════════════════════════════════
@@ -96,45 +112,44 @@
        ══════════════════════════════════════════════════════════════ -->
   <g transform="translate(153,153)">
     <rect width="250" height="170" fill="#1a1228" stroke="#ff8c00" stroke-width="2.5" rx="3"/>
-    <text x="125" y="11" text-anchor="middle" fill="#ff8c00" font-size="10" font-weight="bold">FACE 1 — Top Control  (100 × 68 mm)</text>
+    <text x="125" y="11" text-anchor="middle" fill="#ff8c00" font-size="10" font-weight="bold">FACE 1 — Top Control  (100 × 68 mm)  — keypad only, rotated 90°</text>
 
-    <!-- OLED PCB  33.7×35.5 mm → 84×89 px — in upper portion, centered horizontally
-         Viewing cutout: 31×16 mm → 78×40 px inside the PCB -->
-    <!-- PCB outline (behind face, dotted) -->
-    <rect x="83" y="14" width="84" height="89" fill="none" stroke="#3a6f9f" stroke-width="1" stroke-dasharray="3,2" rx="2"/>
-    <!-- Viewing cutout (actual hole in face) -->
-    <rect x="86" y="16" width="78" height="40" fill="#001a2a" stroke="#00cfff" stroke-width="1.5" rx="1"/>
-    <text x="125" y="31" text-anchor="middle" fill="#00cfff" font-size="8">OLED window</text>
-    <text x="125" y="43" text-anchor="middle" fill="#888"    font-size="7">31 × 16 mm</text>
+    <!-- Keypad rotated 90°:  69.2 mm along 100 mm face (173 px, centered)
+                              76.9 mm along 68 mm face (192 px, overhangs ~11 px each side)
+         Key layout after 90° CW rotation: 4 cols × 3 rows
+           Col1  Col2  Col3  Col4
+     Row1:  *     7     4     1
+     Row2:  0     8     5     2
+     Row3:  #     9     6     3                                       -->
+    <!-- Keypad outline — clipped to face height, overhang shown with dashed extension -->
+    <rect x="39" y="0"   width="173" height="170" fill="none" stroke="#aaa" stroke-width="1.5" rx="2" stroke-dasharray="2,2"/>
+    <!-- overhang indicators (extends beyond face) — visual only -->
+    <line x1="39"  y1="0"   x2="39"  y2="-11" stroke="#aaa" stroke-width="1" stroke-dasharray="2,2"/>
+    <line x1="212" y1="0"   x2="212" y2="-11" stroke="#aaa" stroke-width="1" stroke-dasharray="2,2"/>
+    <text x="125" y="-2" text-anchor="middle" fill="#aaa" font-size="7">↑ ~11 px overhang (8.9 mm each side)</text>
+    <text x="125" y="10" text-anchor="middle" fill="#888" font-size="7">Keypad 69.2×76.9 mm — rotated 90°</text>
 
-    <!-- Keypad  76.9×69.2 mm → 192×173 px
-         Along 100 mm: centered → x=(250-192)/2=29  to x=221
-         Along 68 mm: starts below OLED → y=57 to y=170 (slight overhang at bottom)
-         Note: 69.2 mm > 68 mm so keypad overhangs ~3px at bottom -->
-    <rect x="29" y="57" width="192" height="113" fill="none" stroke="#aaa" stroke-width="1.5" rx="2" stroke-dasharray="2,2"/>
-    <text x="125" y="68" text-anchor="middle" fill="#888" font-size="7">Keypad  76.9×69.2 mm (self-adhesive)</text>
-    <!-- Key grid: 3 cols × 4 rows, keys approx 56×25 px each with gaps -->
+    <!-- Key grid: 4 cols × 3 rows, each key ~40×52 px with gaps -->
     <g fill="none" stroke="#666" stroke-width="1">
-      <!-- Row 1 -->
-      <rect x="34"  y="73"  width="56" height="22" rx="3"/><text x="62"  y="88"  text-anchor="middle" fill="#888" font-size="9">1</text>
-      <rect x="97"  y="73"  width="56" height="22" rx="3"/><text x="125" y="88"  text-anchor="middle" fill="#888" font-size="9">2</text>
-      <rect x="160" y="73"  width="56" height="22" rx="3"/><text x="188" y="88"  text-anchor="middle" fill="#888" font-size="9">3</text>
-      <!-- Row 2 -->
-      <rect x="34"  y="98"  width="56" height="22" rx="3"/><text x="62"  y="113" text-anchor="middle" fill="#888" font-size="9">4</text>
-      <rect x="97"  y="98"  width="56" height="22" rx="3"/><text x="125" y="113" text-anchor="middle" fill="#888" font-size="9">5</text>
-      <rect x="160" y="98"  width="56" height="22" rx="3"/><text x="188" y="113" text-anchor="middle" fill="#888" font-size="9">6</text>
-      <!-- Row 3 -->
-      <rect x="34"  y="123" width="56" height="22" rx="3"/><text x="62"  y="138" text-anchor="middle" fill="#888" font-size="9">7</text>
-      <rect x="97"  y="123" width="56" height="22" rx="3"/><text x="125" y="138" text-anchor="middle" fill="#888" font-size="9">8</text>
-      <rect x="160" y="123" width="56" height="22" rx="3"/><text x="188" y="138" text-anchor="middle" fill="#888" font-size="9">9</text>
-      <!-- Row 4 -->
-      <rect x="34"  y="148" width="56" height="20" rx="3"/><text x="62"  y="162" text-anchor="middle" fill="#888" font-size="9">*</text>
-      <rect x="97"  y="148" width="56" height="20" rx="3"/><text x="125" y="162" text-anchor="middle" fill="#888" font-size="9">0</text>
-      <rect x="160" y="148" width="56" height="20" rx="3"/><text x="188" y="162" text-anchor="middle" fill="#888" font-size="9">#</text>
+      <!-- Row 1: * 7 4 1 -->
+      <rect x="43"  y="16"  width="38" height="46" rx="3"/><text x="62"  y="43" text-anchor="middle" fill="#888" font-size="11">*</text>
+      <rect x="86"  y="16"  width="38" height="46" rx="3"/><text x="105" y="43" text-anchor="middle" fill="#888" font-size="11">7</text>
+      <rect x="129" y="16"  width="38" height="46" rx="3"/><text x="148" y="43" text-anchor="middle" fill="#888" font-size="11">4</text>
+      <rect x="172" y="16"  width="38" height="46" rx="3"/><text x="191" y="43" text-anchor="middle" fill="#888" font-size="11">1</text>
+      <!-- Row 2: 0 8 5 2 -->
+      <rect x="43"  y="66"  width="38" height="46" rx="3"/><text x="62"  y="93" text-anchor="middle" fill="#888" font-size="11">0</text>
+      <rect x="86"  y="66"  width="38" height="46" rx="3"/><text x="105" y="93" text-anchor="middle" fill="#888" font-size="11">8</text>
+      <rect x="129" y="66"  width="38" height="46" rx="3"/><text x="148" y="93" text-anchor="middle" fill="#888" font-size="11">5</text>
+      <rect x="172" y="66"  width="38" height="46" rx="3"/><text x="191" y="93" text-anchor="middle" fill="#888" font-size="11">2</text>
+      <!-- Row 3: # 9 6 3 -->
+      <rect x="43"  y="116" width="38" height="46" rx="3"/><text x="62"  y="143" text-anchor="middle" fill="#888" font-size="11">#</text>
+      <rect x="86"  y="116" width="38" height="46" rx="3"/><text x="105" y="143" text-anchor="middle" fill="#888" font-size="11">9</text>
+      <rect x="129" y="116" width="38" height="46" rx="3"/><text x="148" y="143" text-anchor="middle" fill="#888" font-size="11">6</text>
+      <rect x="172" y="116" width="38" height="46" rx="3"/><text x="191" y="143" text-anchor="middle" fill="#888" font-size="11">3</text>
     </g>
-    <!-- Ribbon slot at bottom of keypad -->
-    <rect x="108" y="167" width="34" height="7" rx="1" fill="#333" stroke="#888" stroke-width="1"/>
-    <text x="125" y="162" text-anchor="middle" fill="#555" font-size="6">ribbon slot</text>
+    <!-- Ribbon slot on the left side (ribbon exits sideways after 90° rotation) -->
+    <rect x="39" y="78" width="7" height="30" rx="1" fill="#333" stroke="#888" stroke-width="1"/>
+    <text x="34" y="97" text-anchor="end" fill="#555" font-size="6">ribbon</text>
   </g>
 
   <!-- ══════════════════════════════════════════════════════════════
@@ -205,7 +220,8 @@
 </svg>
 
 <div class="note">
-  <b>Face 1:</b> Landscape. OLED viewing window at top, 4×3 keypad below (slight bottom overhang — 69.2 mm keypad on 68 mm face).<br>
+  <b>Face 1:</b> Keypad only, rotated 90°. 4 cols × 3 rows. 69.2 mm fits the 100 mm width; 76.9 mm overhangs the 68 mm height by ~8.9 mm (4.5 mm each side) — adapt physical cutout to suit.<br>
+  <b>Face 5:</b> OLED (same orientation as Camera Box Face 5). Screen bottom faces Face 1 edge. PCB shifted toward Face 3 (top in net).<br>
   <b>Face 2:</b> PN532 mounted flat against inner surface. Place 2–3 mm non-conductive foam between PN532 and PCB — metal detunes the 13.56 MHz antenna.<br>
   <b>Face 3:</b> ON/OFF switch near the top edge (adjacent to Face 1), push-button directly below, both toward Face 5 end. Vibration motor bonded to inner wall.<br>
   <b>Faces 4, 5, 6:</b> Completely empty — comfortable handheld grip.<br>
