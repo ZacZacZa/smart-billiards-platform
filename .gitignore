@@ -1,0 +1,42 @@
+# MicroSD content — model files and audio are user-supplied, not versioned
+ml_models/*.tflite
+ml_models/*.zip
+ml_models/*.tar.gz
+audio/
+shots/
+logs/
+
+# Arduino build artifacts
+*.bin
+*.elf
+*.map
+build/
+.arduino15/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# VS Code
+.vscode/
+
+# Credentials — NEVER commit tokens
+*.token
+secrets.h
+credentials.h
+wifi_config.h
