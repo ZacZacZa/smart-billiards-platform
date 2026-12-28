@@ -227,5 +227,59 @@
   <b>Faces 4, 5, 6:</b> Completely empty — comfortable handheld grip.<br>
   <b>PN532 DIP switches:</b> Set SEL0 = ON, SEL1 = OFF (I2C mode) BEFORE mounting.
 </div>
+
+<div class="note" style="border-left-color:#ff4444; margin-top:16px;">
+  <b style="color:#ff4444;">CRITICAL WIRING CORRECTIONS (audit 2026-12-28, confirmed by 3 AI reviews)</b><br><br>
+  <b>Motor supply — MUST use 3V3, NOT BAT+:</b><br>
+  Vibrator (+) → XIAO 3V3 pin. Vibrator (–) → 2N2222A Collector. Emitter → GND.<br>
+  Reason: motor is rated 3V. BAT+ reaches 4.2V fully charged and would damage it.<br>
+  Effective motor voltage at 3V3: 3.3V – Vce(sat 0.4V) = 2.9V — ideal.<br><br>
+  <b>FLYBACK DIODE — REQUIRED (confirmed by all 3 review models):</b><br>
+  Add a 1N4148 diode across the motor terminals.<br>
+  Cathode (stripe) → motor(+) / 3V3 side. Anode → motor(–) / Collector side.<br>
+  Reason: 100nF suppresses brush noise only. When transistor switches OFF, the motor coil<br>
+  generates a high-voltage spike at the Collector that can destroy the 2N2222A and corrupt the 3V3 rail.<br>
+  The diode clamps this spike safely to 3V3.<br><br>
+  <b>100nF ceramic capacitor across motor leads — ALSO REQUIRED:</b><br>
+  Solder alongside the flyback diode (not instead of it). Suppresses high-frequency brush noise<br>
+  that would otherwise corrupt simultaneous PN532 I2C reads.<br><br>
+  <b>2N2222A pinout — verify before soldering:</b><br>
+  Standard 2N2222A TO-92, flat face toward you, left to right = E – B – C.<br>
+  Some clone packages are reversed (C – B – E). Verify with multimeter diode mode before soldering.<br><br>
+  <b>I2C pull-ups — no external resistors needed:</b><br>
+  Remote runs at 100kHz. PN532 and OLED modules have built-in pull-ups. No external resistors required.
+</div>
+
+<div class="note" style="border-left-color:#00aaff; margin-top:16px;">
+  <b style="color:#00aaff;">DISCRETE COMPONENTS for this unit</b><br><br>
+  1× 2N2222A NPN transistor (TO-92) — motor low-side driver<br>
+  1× 1N4148 diode — flyback protection across motor (cathode/stripe to motor+)<br>
+  1× 100nF ceramic capacitor — across motor terminals (brush noise suppression)<br>
+  1× 47–100µF electrolytic capacitor (10V) — across 3V3 and GND near motor/PN532 (startup inrush)<br>
+  1× 1kΩ resistor — D0 to 2N2222A base<br>
+  <i>No pull-up resistors needed.</i><br><br>
+  <b>USB-C note:</b> Always test and flash with battery connected and switch ON.<br>
+  With switch OFF, USB-C powers the XIAO but cannot charge the battery, and may try to back-power the 3V3 rail.
+</div>
+
+<div class="note" style="border-left-color:#00cc66; margin-top:16px;">
+  <b style="color:#00cc66;">PRE-POWER TESTING CHECKLIST (multimeter, battery disconnected)</b><br><br>
+  <b>0. LiPo polarity</b> — BEFORE connecting battery: voltage mode, confirm Red lead = +3.5V to +4.2V, Black = GND. Reversed polarity instantly destroys the XIAO.<br>
+  <b>1. BAT+ vs GND short check</b> — Resistance mode: expect &gt;10kΩ (no beep).<br>
+  <b>2. 3V3 vs GND short check</b> — Resistance mode: expect &gt;1kΩ.<br>
+  <b>3. BAT+ vs 3V3 check</b> — Resistance mode: expect &gt;1kΩ (no solder bridge between rails).<br>
+  <b>4. Switch isolation</b> — Continuity across ON/OFF switch: OL when OFF, beep when ON.<br>
+  <b>5. 2N2222A pinout check</b> — Diode mode: confirm 0.6–0.7V from Base(+) to Emitter(–) and Base(+) to Collector(–). If readings are wrong, transistor may be inserted with reversed pinout.<br>
+  <b>6. Flyback diode check</b> — Diode mode across motor terminals: ~0.5–0.7V one direction (anode+ to cathode–), OL the other. Disconnect one motor lead first so the motor winding does not mask the result.<br>
+  <b>7. Base resistor</b> — Resistance from D0 pad to 2N2222A base: ~1.0kΩ.<br>
+  <b>8. Keypad matrix</b> — Press each of 12 keys; expect continuity between that key's row pin and column pin only. Test at the keypad connector, not through the MCU.<br>
+  <b>9. PN532 DIP</b> — Visually confirm SEL0=ON, SEL1=OFF before closing the box.<br><br>
+  <b>FIRST POWER-ON (Stage 1A firmware) — battery connected, switch ON</b><br>
+  Double haptic buzz on boot → 2N2222A + motor + flyback diode wired correctly.<br>
+  OLED shows "REM 00:00 | NO CAM" → I2C bus OK (OLED at 0x3C found).<br>
+  Press each of 12 keypad keys → OLED KEY field updates + haptic buzz each time.<br>
+  Tap NFC tag/card → OLED RFID field shows UID hex string + longer haptic buzz.<br>
+  Power on Camera Box nearby → OLED switches to "CAM OK" with live sensor data.
+</div>
 </body>
 </html>

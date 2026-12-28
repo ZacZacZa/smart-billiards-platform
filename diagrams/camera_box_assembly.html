@@ -256,5 +256,41 @@
   <b>Speaker BTL:</b> NEVER connect either MAX98357A speaker lead to GND.<br>
   <b>D8 / D9 / D10:</b> Do not connect external wires — used internally by the Sense MicroSD.
 </div>
+
+<div class="note" style="border-left-color:#ff4444; margin-top:16px;">
+  <b style="color:#ff4444;">WIRING NOTES (audit 2026-12-28)</b><br><br>
+  <b>MAX98357A SD_MODE — leave FLOATING (no resistor needed):</b><br>
+  Floating SD_MODE = enabled in (L+R)/2 sum mode. No 100kΩ pull-up required.<br><br>
+  <b>I2C pull-ups — no external resistors needed:</b><br>
+  MPU6050 (ARCELI GY-521 / HW-123) has built-in 2.2kΩ pull-ups on SDA and SCL (confirmed from hardware photo — marked 222 on PCB). 2.2kΩ is within spec for 400kHz Fast Mode (rise time ~220ns vs 300ns limit). No external pull-up resistors required.<br><br>
+  <b>WS2812B at low battery:</b><br>
+  VCC minimum is 3.5V. Below ~20% battery charge the LEDs may flicker. This is intentional — it serves as a low-battery visual warning. OLED battery percentage readout (ADC divider on V_BAT_SW) is the primary indicator.
+</div>
+
+<div class="note" style="border-left-color:#00aaff; margin-top:16px;">
+  <b style="color:#00aaff;">DISCRETE COMPONENTS for this unit</b><br><br>
+  1× 470µF/25V electrolytic capacitor — across V_BAT_SW to GND on perfboard (POLARITY: stripe = negative)<br>
+  <i>No pull-up resistors needed. No other passives required beyond what is on the breakout modules.</i>
+</div>
+
+<div class="note" style="border-left-color:#00cc66; margin-top:16px;">
+  <b style="color:#00cc66;">PRE-POWER TESTING CHECKLIST (multimeter, battery disconnected)</b><br><br>
+  <b>0. LiPo polarity</b> — BEFORE connecting battery: voltage mode on battery leads, confirm Red = +3.5V to +4.2V, Black = GND. Reversed polarity instantly destroys the XIAO, MAX98357A, and WS2812B ring.<br>
+  <b>1. Short circuit check</b> — Resistance mode, probes on V_BAT_SW vs GND: expect &gt;10kΩ (no beep). Capacitor may show brief low reading then rise — that is normal.<br>
+  <b>2. 3V3 rail check</b> — Resistance from 3V3 to GND: expect &gt;1kΩ (no short).<br>
+  <b>3. Switch isolation</b> — Continuity across ON/OFF switch: OL (open) when OFF, beep when ON.<br>
+  <b>4. Speaker BTL isolation</b> — Resistance across SPK+ to SPK–: ~7–8.5Ω. Each speaker terminal to GND: OL (open). If either reads near 0Ω to GND, the MAX98357A bridge will be damaged on power-on.<br>
+  <b>5. MicroSD pin clearance</b> — Continuity between D8, D9, D10 and any adjacent pins or GND: OL (open) on all. No solder bridges.<br>
+  <b>6. I2C bus</b> — Resistance from D4 to 3V3 and D5 to 3V3: expect ~1.1kΩ to 2.2kΩ (MPU6050 has 2.2kΩ; OLED and VL53L1X may add pull-ups in parallel, lowering the combined value). Below ~1kΩ means too many pull-ups in parallel — investigate. Above 10kΩ means no pull-ups found — check MPU6050 connection.<br><br>
+  <b>FIRST POWER-ON (Stage 1B firmware) — battery connected, switch ON</b><br>
+  Switch ON → 12-LED rainbow animation starts immediately (confirms WS2812B + D3 wired correctly).<br>
+  Two-tone chime from speaker (confirms MAX98357A + I2S D0/D1/D2 + BTL speaker correct).<br>
+  OLED top bar shows "CAM:Y SD:Y IMU:Y ToF:Y" (all 4 = Y means I2C bus + all sensors OK).<br>
+  Any letter showing N: probe 3V3 rail (expect 3.25–3.35V DC) and check SDA/SCL continuity to D4/D5.<br>
+  Live pitch/roll angles on OLED change as you tilt the box (confirms MPU6050).<br>
+  Hold hand ~20cm from VL53L1X window → laser distance reading changes (confirms VL53L1X).<br>
+  Press D7 button → LED ring flashes white, camera captures, mic records, speaker plays back voice (confirms full pipeline).<br>
+  Power on Remote nearby → top bar switches to "CAM OK" with live data (confirms ESP-NOW link).
+</div>
 </body>
 </html>
