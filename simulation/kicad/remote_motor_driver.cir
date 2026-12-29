@@ -1,0 +1,78 @@
+* Smart Billiards — Remote Unit: 2N2222A Motor Driver SPICE Simulation
+* =========================================================================
+* Tests TWO scenarios:
+*   1. Transistor saturation — does Q1 fully switch ON? (Vce should be ~0.3V)
+*   2. Flyback diode clamping — what spike appears when Q1 switches OFF?
+*      With diode:    collector clamps at 3.3 + 0.7 = ~4.0V  (safe ✓)
+*      Without diode: spike can reach 50-100V (would destroy the ESP32 ✗)
+*
+* Compatible with: KiCad 10 Simulator / LTspice / ngspice CLI
+* To run with ngspice: ngspice remote_motor_driver.cir -b -o out.raw
+* =========================================================================
+
+.title 2N2222A Motor Driver with 1N4148 Flyback Diode
+
+* --- POWER SUPPLY ---
+Vcc  3v3  0  DC 3.3V
+
+* 47µF bulk decoupling on 3V3 rail (motor startup inrush protection)
+* Expected: minimal voltage droop on 3V3 when motor fires
+C_bulk  3v3  0  47u  IC=0
+
+* --- CONTROL SIGNAL (ESP32-C6 D0 output) ---
+* Simulates one motor pulse: 0V → 3.3V at t=0.1ms, stays ON for 1ms, then OFF
+* In firmware: motor fires 3 × 50ms pulses when RFID badge detected
+Vd0  d0  0  PULSE(0 3.3 0.1m 1n 1n 1m 2m)
+
+* --- MOTOR DRIVER CIRCUIT ---
+
+* Base resistor (1kΩ): limits base current to (3.3-0.7)/1k = 2.6mA
+* Required base current for saturation: Ic/hFE = 80mA/100 = 0.8mA → margin 3×
+R_base  d0  base  1k
+
+* 2N2222A NPN transistor
+* Collector = motor minus terminal
+* Base = via R_base from D0
+* Emitter = GND
+Q1  collector  base  0  2N2222A
+
+* Coin vibrator motor — modeled as series RL
+* ~3V spec, ~80-100mA = 30-37Ω; small motor inductance ~1mH (brush noise source)
+L_motor  3v3  motor_top  1m  IC=0
+R_motor  motor_top  collector  33
+
+* 100nF ceramic capacitor across motor terminals
+* Suppresses brush noise that could interfere with PN532 I2C reads
+C_bypass  3v3  collector  100n  IC=0
+
+* 1N4148 flyback diode
+* Anode = collector (low side), Cathode = 3V3 (high side)
+* When Q1 turns OFF: inductor pushes collector HIGH → diode conducts → clamps voltage
+D_fly  collector  3v3  1N4148
+
+* --- SPICE MODELS ---
+
+* 2N2222A: hFE min 100, Vce(sat) ≈ 0.2-0.4V at Ic=100mA
+* At Ib=2.6mA, Ic=80mA: forced beta = 31, well within saturation (hFE req << min 100)
+.model 2N2222A NPN(IS=1E-14 BF=150 BR=6 RB=10 RC=0.3 RE=0.3
++  TF=400p TR=10n CJE=25p VJE=0.75 MJE=0.33
++  CJC=11p VJC=0.75 MJC=0.33 VAF=100)
+
+* 1N4148: fast switching, Vf≈0.7V at 10mA, trr=4ns
+.model 1N4148 D(IS=2.52n RS=0.568 N=1.752 CJO=4p M=0.4
++  TT=20n BV=100 IBV=100p)
+
+* --- SIMULATION ---
+* Transient: 5ms window, 1µs step
+* Captures: Q1 turn-on, motor at full current, Q1 turn-off spike
+.tran 1u 5m
+
+* Nodes to plot:
+*   V(d0)       : ESP32 control signal
+*   V(base)     : base voltage (should be ~0.7V when ON)
+*   V(collector): KEY — should be ~0.3V ON, clamp at ~4.0V at turn-off
+*   V(3v3)      : supply rail (verify < 50mV droop)
+*   I(L_motor)  : motor current (should reach ~80-100mA)
+.probe V(d0) V(base) V(collector) V(3v3) I(L_motor)
+
+.end

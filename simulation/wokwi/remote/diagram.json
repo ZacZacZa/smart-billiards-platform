@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "author": "Smart Billiards",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-xiao-esp32c6",
+      "id": "esp",
+      "top": 200,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ssd1306",
+      "id": "oled",
+      "top": 0,
+      "left": 350,
+      "attrs": {
+        "i2cAddress": "0x3c"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn",
+      "top": 310,
+      "left": 350,
+      "attrs": {
+        "color": "black",
+        "label": "D1 button"
+      }
+    },
+    {
+      "type": "wokwi-membrane-keypad",
+      "id": "keypad",
+      "top": 0,
+      "left": 600,
+      "attrs": {
+        "columns": "3"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "motor_led",
+      "top": 420,
+      "left": 100,
+      "attrs": {
+        "color": "blue",
+        "label": "Motor proxy (D0)"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led",
+      "top": 420,
+      "left": 0,
+      "rotate": 90,
+      "attrs": {
+        "value": "330"
+      }
+    }
+  ],
+  "connections": [
+    ["esp:GND.1", "oled:GND", "black", []],
+    ["esp:3V3", "oled:VCC", "red", []],
+    ["esp:D4", "oled:SDA", "blue", []],
+    ["esp:D5", "oled:SCL", "yellow", []],
+
+    ["esp:D1", "btn:1.l", "green", []],
+    ["esp:GND.1", "btn:2.l", "black", []],
+
+    ["esp:D2", "keypad:R1", "green", []],
+    ["esp:D3", "keypad:R2", "blue", []],
+    ["esp:D6", "keypad:R3", "orange", []],
+    ["esp:D7", "keypad:R4", "purple", []],
+    ["esp:D8", "keypad:C1", "cyan", []],
+    ["esp:D9", "keypad:C2", "magenta", []],
+    ["esp:D10", "keypad:C3", "brown", []],
+
+    ["esp:D0", "r_led:1", "green", []],
+    ["r_led:2", "motor_led:A", "green", []],
+    ["esp:GND.1", "motor_led:K", "black", []]
+  ],
+  "dependencies": {}
+}

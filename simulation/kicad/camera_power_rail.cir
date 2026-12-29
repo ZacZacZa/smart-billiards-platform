@@ -1,0 +1,67 @@
+* Smart Billiards — Camera Box: Power Rail SPICE Simulation
+* =========================================================================
+* Tests TWO scenarios:
+*   1. V_BAT_SW droop when WS2812B 12-LED ring fires at peak
+*      Expected: droop < 100mV (470µF bulk cap)
+*   2. Low-battery behavior at 20% charge (3.5V)
+*      Expected: V(vbat) stays > 3.5V during NeoPixel pulse (marginal but OK)
+*
+* Compatible with: KiCad 10 Simulator / LTspice / ngspice CLI
+* =========================================================================
+
+.title Camera Box V_BAT_SW Rail — 470µF Bulk Decoupling
+
+* --- BATTERY MODEL ---
+* LiPo 2000mAh LP103454
+* At ~80% charge (normal use): 3.8V
+* At ~20% charge (low battery, NeoPixel will flicker as indicator): 3.5V
+* Internal resistance: ~120mΩ typical for 2Ah LiPo
+Vbatt   batt_raw  0  DC 3.8V
+R_int   batt_raw  vbat  0.12
+
+* ON/OFF switch + wiring resistance (~50mΩ combined)
+R_sw  vbat  v_bat_sw  0.05
+
+* 470µF/25V bulk electrolytic capacitor on V_BAT_SW rail
+* This is the only discrete component on the Camera Box board
+C_bulk  v_bat_sw  0  470u  IC=3.8
+
+* --- STATIC LOADS ---
+
+* XIAO ESP32-S3 baseline: ~80mA average (active WiFi off)
+I_xiao  v_bat_sw  0  DC 0.08
+
+* MAX98357A amplifier at moderate volume: ~200mA
+* (Varies 50mA idle to 600mA at clip; 200mA = typical speech feedback)
+I_amp  v_bat_sw  0  DC 0.20
+
+* Remaining quiescent: MPU6050 + VL53L1X + OLED + camera standby ≈ 50mA
+I_quiescent  v_bat_sw  0  DC 0.05
+
+* --- WS2812B 12-LED RING (pulsed load) ---
+* Each LED: 20mA per color channel at full brightness
+* Single color (e.g. white indicator dot): 12 LEDs × 20mA = 240mA
+* Full white (all 3 channels): 12 × 60mA = 720mA — only during boot rainbow
+*
+* NeoPixel refresh rate: ~100Hz → 10ms period
+* Data transmission: 30µs per LED × 12 = 360µs pulse → model as 400µs
+* 240mA pulse, 400µs on, 10ms period
+Iled  v_bat_sw  0  PULSE(0 0.24 1m 10u 10u 400u 10m)
+
+* --- SIMULATION ---
+* 50ms window captures 5 full NeoPixel refresh cycles
+.tran 10u 50m
+
+* Nodes to plot:
+*   V(v_bat_sw) : KEY — main rail voltage (verify > 3.5V at all times)
+*   V(batt_raw) : raw battery terminal
+*   I(Vbatt)    : total current draw from battery
+.probe V(v_bat_sw) V(batt_raw) I(Vbatt)
+
+* --- SECOND RUN: LOW BATTERY SCENARIO ---
+* Uncomment this block to test at 20% charge (3.5V):
+* .param Vbat=3.5
+* Change Vbatt value to DC 3.5V above and re-run
+* Expected: V(v_bat_sw) will dip below 3.5V during NeoPixel pulse → flickering
+
+.end

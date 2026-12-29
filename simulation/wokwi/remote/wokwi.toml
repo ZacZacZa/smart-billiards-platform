@@ -1,0 +1,15 @@
+[wokwi]
+version = 1
+
+# VS Code Wokwi extension: point to the compiled ELF.
+# To generate the ELF in Arduino IDE 2.x:
+#   1. Open Stage1A_Remote_C6_Diag.ino
+#   2. Sketch → Export Compiled Binary
+#   3. ELF will appear at:
+#      firmware/Remote_C6/Stage1A_Remote_C6_Diag/build/esp32.esp32.XIAO_ESP32C6/
+#
+# Update the path below to match your actual build output:
+elf = "../../firmware/Remote_C6/Stage1A_Remote_C6_Diag/build/esp32.esp32.XIAO_ESP32C6/Stage1A_Remote_C6_Diag.ino.elf"
+
+# Optional: uncomment to enable GDB debugging on port 3333
+# gdbServerPort = 3333
