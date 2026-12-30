@@ -71,7 +71,13 @@ const DemoAPI = {
 const HardwareAPI = {
   mode: "hardware",
   async init() { return this; },
-  streamUrl() { return "/stream"; },
+  // On the real box the MJPEG stream lives on its own httpd instance (port 81)
+  // so it never blocks API calls; the dev mock serves it same-origin.
+  streamUrl() {
+    const isMock = location.port === "8080";
+    const p = isMock ? "" : ":81";
+    return `${location.protocol}//${location.hostname}${p}/stream`;
+  },
   demoFrame() { return null; },
 
   async _get(path) {

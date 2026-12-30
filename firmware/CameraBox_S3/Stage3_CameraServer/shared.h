@@ -1,0 +1,122 @@
+/*
+ * shared.h — Stage 3 Camera Server (XIAO ESP32-S3 Sense)
+ * Constants, tunables, and shared state used across all sketch files.
+ *
+ * Board settings (Arduino IDE):
+ *   Board: XIAO_ESP32S3 | PSRAM: OPI PSRAM | Flash: 8MB | USB CDC On Boot: Enabled
+ */
+#pragma once
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
+// ── EXTERNAL PINS (XIAO ESP32-S3 Sense) — same map as Stage 1B ───────────────
+#define PIN_I2S_BCLK  D0   // MAX98357A bit clock
+#define PIN_I2S_LRC   D1   // MAX98357A word select
+#define PIN_I2S_DOUT  D2   // MAX98357A data in
+#define PIN_NEOPIXEL  D3   // WS2812B 12-LED ring (direct, no resistor)
+#define PIN_I2C_SDA   D4   // I2C: OLED 0x3C, MPU6050 0x68, VL53L1X 0x29
+#define PIN_I2C_SCL   D5
+#define PIN_BTN       D7   // momentary button → GND (INPUT_PULLUP)
+// D8/D9/D10 reserved for internal MicroSD SPI — never wire
+#define PIN_SD_CS     21
+
+// ── WIFI SOFTAP ───────────────────────────────────────────────────────────────
+#define AP_SSID      "SmartBilliards-CAM"
+#define AP_PASSWORD  "billiards123"
+#define AP_CHANNEL   1
+#define HTTP_PORT_API     80   // API + static web app
+#define HTTP_PORT_STREAM  81   // MJPEG stream (long-lived, own httpd instance)
+
+// ── CAPTURE GEOMETRY ──────────────────────────────────────────────────────────
+#define GRAY_W 160
+#define GRAY_H 120
+#define GRAY_LEN (GRAY_W * GRAY_H)   // QQVGA grayscale, 1 byte/px
+#define DIFF_DELTA 18                // per-pixel change threshold
+
+// ── TUNABLE SETTINGS (editable via POST /settings) ────────────────────────────
+struct Settings {
+  uint16_t tofMarginMm   = 150;    // ToF this far below table dist = obstructed
+  uint16_t motionThresh  = 60;     // changed pixels on 160x120 = motion
+  uint16_t settleFrames  = 10;     // consecutive still+clear frames = settled (5 fps → 2 s)
+  float    obstructFrac  = 0.35f;  // changed-pixel fraction = person, not balls
+  uint8_t  placeThresh   = 13;     // mean absdiff (0-255) below which Place locks
+};
+
+// ── FSM ───────────────────────────────────────────────────────────────────────
+enum FsmState : uint8_t { FSM_IDLE, FSM_OBSTRUCTED, FSM_MOVING, FSM_SETTLING, FSM_SETTLED };
+inline const char* fsmName(FsmState s) {
+  switch (s) {
+    case FSM_OBSTRUCTED: return "OBSTRUCTED";
+    case FSM_MOVING:     return "MOVING";
+    case FSM_SETTLING:   return "SETTLING";
+    case FSM_SETTLED:    return "SETTLED";
+    default:             return "IDLE";
+  }
+}
+
+// ── CAMERA MODES (single sensor, switched at runtime) ────────────────────────
+enum CamMode : uint8_t { CAM_GRAY, CAM_STREAM, CAM_HIRES };
+
+// ── SHARED STATE (guard with stateMux) ────────────────────────────────────────
+struct SharedState {
+  FsmState fsm = FSM_IDLE;
+  bool     gameActive = false;
+  char     gameId[24] = "";
+  uint16_t p1 = 0, p2 = 0;
+  uint32_t gameStartMs = 0;
+  uint16_t statesCaptured = 0;
+  char     latestStateUrl[96] = "";
+
+  uint16_t tableDistMm = 0;     // learned at game start / recalibrate
+  uint16_t liveDistMm  = 0;
+  float    tiltDeg     = 0.0f;  // deviation from pointing straight down
+  bool     flatOk      = false;
+  bool     mountOk     = false;
+  bool     tofClearOk  = true;
+
+  bool     placeActive = false;
+  bool     placeLocked = false;
+  float    placeDiff   = 1.0f;
+  char     placeTargetUrl[96] = "";
+
+  CamMode  camMode  = CAM_GRAY;
+  uint8_t  batteryPct = 100;    // runtime estimate (no free ADC pin; see manual)
+};
+
+// ── CROSS-FILE GLOBALS (defined in the .ino) ─────────────────────────────────
+extern Settings   g_settings;
+extern SharedState g_state;
+extern SemaphoreHandle_t stateMux;   // shared state
+extern SemaphoreHandle_t camMux;     // camera mode switching + fb access
+extern SemaphoreHandle_t sdMux;      // SD card (SPI) access
+extern SemaphoreHandle_t wireMux;    // I2C bus (OLED/MPU/ToF)
+
+extern bool oledOk, mpuOk, tofOk, sdOk, camOk, ampOk;
+
+// event flags consumed by loop() for chimes / LED flashes
+extern volatile bool     evCaptureFlash;    // a state was just captured
+extern volatile bool     evPlaceJustLocked; // place mode just locked in
+extern volatile bool     evGameStarted;
+extern volatile bool     evGameEnded;
+
+// ── CROSS-FILE FUNCTIONS ──────────────────────────────────────────────────────
+// camera_fsm.cpp
+void     startFsmTask();
+bool     captureSettledState();
+void     learnTableDistance();
+// http_api.cpp
+void     startHttpServers();
+// espnow_relay.cpp
+void     initEspNow();
+void     espNowTick();
+// main .ino helpers
+void     playToneHz(float freqHz, uint16_t durationMs, int16_t amplitude);
+void     chimeCaptured();
+void     chimePlaceLocked();
+void     chimeGameStart();
+void     chimeGameEnd();
+uint16_t readTofMm();
+float    readTiltDeg();
+void     pushEvent(const char* type, const char* detail);
+int      drainEventsJson(char* out, size_t outLen);

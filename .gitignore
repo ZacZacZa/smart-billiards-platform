@@ -42,3 +42,5 @@ credentials.h
 wifi_config.h
 vision/mockdata/
 .venv/
+site/
+www_sd/
