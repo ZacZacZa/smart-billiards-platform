@@ -14,9 +14,9 @@ def rect(x,y,w,h,fill,stroke,txt=None,fs=14,tc="#222",dash=None,rx=6,sw=2,top=Fa
 def txt(x,y,s,fs=13,fill="#222",anchor="start",weight="400"):
     return f'<text x="{x}" y="{y}" font-size="{fs}" fill="{fill}" text-anchor="{anchor}" font-weight="{weight}">{esc(s)}</text>'
 
-def pinbox(x, y, text, color):
+def pinbox(x, y, text, color, w=None):
     """Pin chip drawn INSIDE a component frame, centered at (x,y)."""
-    w = max(34, 6.2*len(text)+14)
+    w = w or max(34, 6.2*len(text)+14)
     return (f'<rect x="{x-w/2}" y="{y-9}" width="{w}" height="18" rx="9" fill="#ffffff" stroke="{color}" stroke-width="1.6"/>'
             f'<text x="{x}" y="{y+3.5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="{color}">{esc(text)}</text>')
 
@@ -44,22 +44,22 @@ def ill_svg(inner, w=1100, h=700):
 CSS = '''
 * { margin:0; padding:0; box-sizing:border-box; }
 body { font-family: -apple-system, "Segoe UI", Arial, sans-serif; background:#888; }
-.slide { width:1500px; height:1000px; background:#fff; margin:0 auto 24px; display:flex; flex-direction:column; page-break-after:always; position:relative; }
+.slide { width:1600px; height:900px; background:#fff; margin:0 auto 24px; display:flex; flex-direction:column; page-break-after:always; position:relative; overflow:hidden; }
 .hdr { height:80px; background:#222831; display:flex; align-items:center; padding:0 24px; }
 .badge { background:#00aaff; color:#fff; font-size:34px; font-weight:800; width:60px; height:60px; display:flex; align-items:center; justify-content:center; border-radius:8px; margin-right:20px; }
 .ttl { color:#fff; font-size:30px; font-weight:700; flex:1; }
 .unit { color:#00aaff; font-size:22px; font-weight:700; text-transform:uppercase; letter-spacing:2px; }
-.cols { flex:1; display:flex; padding:20px; gap:20px; }
-.left { width:340px; display:flex; flex-direction:column; gap:16px; }
+.cols { flex:1; display:flex; padding:20px; gap:20px; min-height:0; }
+.left { width:340px; display:flex; flex-direction:column; gap:16px; min-height:0; }
 .panel { border-radius:10px; padding:14px 18px; font-size:16.5px; line-height:1.5; }
 .panel h3 { font-size:17px; margin-bottom:8px; letter-spacing:1px; }
-.need { background:#f7f7f7; border:2px solid #666; flex:1; } .need h3 { color:#333; }
+.need { background:#f7f7f7; border:2px solid #666; flex:1; min-height:0; overflow:hidden; } .need h3 { color:#333; }
 .done { background:#ececec; border:2px solid #999; max-height:190px; overflow:hidden; } .done h3 { color:#777; }
 .instr { background:#e8f0ff; border:2px solid #0066cc; margin-top:14px; } .instr h3 { color:#0066cc; }
 .test { background:#eaf7ea; border:2px solid #00aa55; margin-top:14px; } .test h3 { color:#00aa55; }
-.right { flex:1; display:flex; flex-direction:column; }
+.right { flex:1; display:flex; flex-direction:column; min-height:0; }
 .ill { flex:1; border-radius:10px; border:2px solid #ddd; overflow:hidden; min-height:0; }
-@media print { body { background:#fff; } .slide { margin:0; } @page { size:1500px 1000px; margin:0; } }
+@media print { body { background:#fff; } .slide { margin:0; } @page { size:1600px 900px; margin:0; } }
 '''
 
 def slide(num, title, unit, need, done, instr, test, svg_ill):
@@ -84,10 +84,10 @@ def r1_ill():
     s += wire([(508,430),(700,430),(700,518)],"#000000")                    # XIAO GND -> GND rail
     s += wire([(235,140),(330,140),(330,560),(880,560),(880,518)],"#000000")# LiPo GND -> GND rail
     # pins inside components
-    s += pinbox(235,115,"BAT+","#cc0000") + pinbox(235,140,"GND","#000000")
-    s += pinbox(250,262,"in","#cc0000") + pinbox(250,292,"out","#cc0000")
-    s += pinbox(508,150,"BAT+","#cc0000") + pinbox(508,430,"GND","#000000")
-    s += pinbox(700,518,"GND","#000000") + pinbox(880,518,"GND","#000000")
+    s += pinbox(235,115,"BAT+","#cc0000",40) + pinbox(235,140,"GND","#000000",40)
+    s += pinbox(250,262,"in","#cc0000",40) + pinbox(250,292,"out","#cc0000",40)
+    s += pinbox(508,150,"BAT+","#cc0000",40) + pinbox(508,430,"GND","#000000",40)
+    s += pinbox(700,518,"GND","#000000",40) + pinbox(880,518,"GND","#000000",40)
     return ill_svg(s)
 
 def r2_ill():
@@ -100,9 +100,9 @@ def r2_ill():
     s += wire([(250,150),(520,150),(520,106),(560,106)],"#e69500")          # 3V3 pin -> rail
     s += wire([(965,106),(1010,106),(1010,270),(812,270)],"#e69500")        # rail -> cap +
     s += wire([(812,305),(1010,305),(1010,518),(950,518)],"#000000")        # cap - -> GND rail
-    s += pinbox(250,150,"3V3","#e69500")
-    s += pinbox(812,270,"+ leg","#e69500") + pinbox(812,305,"- stripe","#44aa44")
-    s += pinbox(950,518,"GND","#000000")
+    s += pinbox(250,150,"3V3","#e69500",40)
+    s += pinbox(812,270,"+ leg","#e69500",64) + pinbox(812,305,"- stripe","#44aa44",64)
+    s += pinbox(950,518,"GND","#000000",40)
     return ill_svg(s)
 
 def r3_ill():
@@ -124,12 +124,12 @@ def r3_ill():
     s += wire([(625,430),(490,430),(490,538),(450,538)],"#000000")          # PN532 GND -> GND rail
     s += wire([(745,100),(830,100),(830,538),(450,538)],"#000000")          # OLED GND -> GND rail
     # pins
-    s += pinbox(240,190,"D4 SDA","#0066ff") + pinbox(240,220,"D5 SCL","#cc9900")
-    s += pinbox(625,100,"VCC","#e69500") + pinbox(745,100,"GND","#000000")
-    s += pinbox(615,135,"SDA","#0066ff") + pinbox(615,160,"SCL","#cc9900")
-    s += pinbox(625,400,"VCC","#e69500") + pinbox(625,430,"GND","#000000")
-    s += pinbox(615,335,"SDA","#0066ff") + pinbox(615,365,"SCL","#cc9900")
-    s += pinbox(450,538,"GND","#000000")
+    s += pinbox(240,190,"D4 SDA","#0066ff",56) + pinbox(240,220,"D5 SCL","#cc9900",56)
+    s += pinbox(625,100,"VCC","#e69500",40) + pinbox(745,100,"GND","#000000",40)
+    s += pinbox(615,135,"SDA","#0066ff",40) + pinbox(615,160,"SCL","#cc9900",40)
+    s += pinbox(625,400,"VCC","#e69500",40) + pinbox(625,430,"GND","#000000",40)
+    s += pinbox(615,335,"SDA","#0066ff",40) + pinbox(615,365,"SCL","#cc9900",40)
+    s += pinbox(450,538,"GND","#000000",40)
     s += txt(680,478,"PN532 DIP: SEL0=ON SEL1=OFF (I2C mode)",12,"#9955bb","middle","700")
     return ill_svg(s)
 
@@ -159,9 +159,9 @@ def r5_ill():
     s += rect(640,180,220,100,"#ffe9e9","#dd4444","Push button",14,top=True)
     s += wire([(240,160),(560,160),(560,215),(700,215)],"#ee8800")          # D1 -> leg 1
     s += wire([(700,255),(600,255),(600,438),(480,438)],"#000000")          # leg 2 -> GND rail
-    s += pinbox(240,160,"D1","#ee8800")
-    s += pinbox(700,215,"leg 1","#ee8800") + pinbox(700,255,"leg 2","#000000")
-    s += pinbox(480,438,"GND","#000000")
+    s += pinbox(240,160,"D1","#ee8800",40)
+    s += pinbox(700,215,"leg 1","#ee8800",48) + pinbox(700,255,"leg 2","#000000",48)
+    s += pinbox(480,438,"GND","#000000",40)
     s += txt(750,330,"INPUT_PULLUP: no resistor needed",12.5,"#dd4444","middle","700")
     return ill_svg(s)
 
@@ -189,13 +189,13 @@ def r6_ill():
     s += wire([(930,290),(836,290),(836,458),(930,458)],"#444444")          # cap a -> motor(-)
     s += wire([(930,315),(852,315),(852,422),(930,422)],"#444444")          # cap b -> motor(+)
     # pins
-    s += pinbox(240,150,"D0","#00aa44")
-    s += pinbox(430,205,"in","#00aa44") + pinbox(490,205,"out","#00aa44")
-    s += pinbox(635,215,"Base","#00aa44") + pinbox(680,250,"Collector","#444444") + pinbox(680,285,"Emitter","#000000")
-    s += pinbox(930,415,"motor (+)","#e69500") + pinbox(930,450,"motor (-)","#444444")
-    s += pinbox(930,190,"anode","#cc0000") + pinbox(930,215,"stripe","#cc0000")
-    s += pinbox(930,290,"leg a","#444444") + pinbox(930,315,"leg b","#444444")
-    s += pinbox(740,518,"GND","#000000")
+    s += pinbox(240,150,"D0","#00aa44",40)
+    s += pinbox(430,205,"in","#00aa44",40) + pinbox(490,205,"out","#00aa44",40)
+    s += pinbox(635,215,"Base","#00aa44",72) + pinbox(680,250,"Collector","#444444",72) + pinbox(680,285,"Emitter","#000000",72)
+    s += pinbox(930,415,"motor (+)","#e69500",78) + pinbox(930,450,"motor (-)","#444444",78)
+    s += pinbox(930,190,"anode","#cc0000",54) + pinbox(930,215,"stripe","#cc0000",54)
+    s += pinbox(930,290,"leg a","#444444",48) + pinbox(930,315,"leg b","#444444",48)
+    s += pinbox(740,518,"GND","#000000",40)
     s += txt(660,570,"Diode + film cap both sit ACROSS the two motor terminals",12.5,"#777","middle","600")
     return ill_svg(s)
 
@@ -269,26 +269,26 @@ def remote_full_ill(usb=False):
         w += wire([(52,300),(60,300)],"#666666",4)
     s += w
     # ---- pins inside components ----
-    s += pinbox(200,115,"BAT+","#cc0000") + pinbox(200,140,"3V3","#e69500")
-    s += pinbox(200,172,"D0","#00aa44") + pinbox(200,202,"D1","#ee8800")
-    s += pinbox(200,430,"D4","#0066ff") + pinbox(200,455,"D5","#cc9900")
+    s += pinbox(200,115,"BAT+","#cc0000",40) + pinbox(200,140,"3V3","#e69500",40)
+    s += pinbox(200,172,"D0","#00aa44",40) + pinbox(200,202,"D1","#ee8800",40)
+    s += pinbox(200,430,"D4","#0066ff",40) + pinbox(200,455,"D5","#cc9900",40)
     for dp,kpname,px,py,ly,lx,ky,col in kp:
         s += pinbox(px,py,dp,col)
         s += pinbox(748,ky,kpname,col)
-    s += pinbox(226,490,"GND","#000000")
-    s += pinbox(995,60,"BAT+","#cc0000") + pinbox(995,90,"GND","#000000")
-    s += pinbox(1092,60,"in","#cc0000") + pinbox(1092,85,"out","#cc0000")
-    s += pinbox(748,170,"VCC","#e69500") + pinbox(748,190,"GND","#000000")
-    s += pinbox(748,210,"SDA","#0066ff") + pinbox(748,230,"SCL","#cc9900")
-    s += pinbox(1090,165,"VCC","#e69500") + pinbox(1090,185,"GND","#000000")
-    s += pinbox(1090,205,"SDA","#0066ff") + pinbox(1090,225,"SCL","#cc9900")
-    s += pinbox(1090,315,"leg 1","#ee8800") + pinbox(1090,335,"leg 2","#000000")
-    s += pinbox(1090,420,"motor (+)","#e69500") + pinbox(1090,460,"motor (-)","#444444")
-    s += pinbox(1095,522,"anode","#cc0000") + pinbox(1165,522,"stripe","#cc0000")
-    s += pinbox(1265,522,"a","#444444") + pinbox(1335,522,"b","#444444")
-    s += pinbox(330,178,"1k","#00aa44")
-    s += pinbox(335,278,"Base","#00aa44") + pinbox(365,298,"Collector","#444444") + pinbox(365,320,"Emitter","#000000")
-    s += pinbox(520,185,"+","#e69500") + pinbox(520,208,"-","#44aa44")
+    s += pinbox(220,490,"GND","#000000",40)
+    s += pinbox(995,60,"BAT+","#cc0000",40) + pinbox(995,90,"GND","#000000",40)
+    s += pinbox(1092,60,"in","#cc0000",40) + pinbox(1092,85,"out","#cc0000",40)
+    s += pinbox(748,170,"VCC","#e69500",40) + pinbox(748,190,"GND","#000000",40)
+    s += pinbox(748,210,"SDA","#0066ff",40) + pinbox(748,230,"SCL","#cc9900",40)
+    s += pinbox(1090,165,"VCC","#e69500",40) + pinbox(1090,185,"GND","#000000",40)
+    s += pinbox(1090,205,"SDA","#0066ff",40) + pinbox(1090,225,"SCL","#cc9900",40)
+    s += pinbox(1090,315,"leg 1","#ee8800",48) + pinbox(1090,335,"leg 2","#000000",48)
+    s += pinbox(1090,420,"motor (+)","#e69500",78) + pinbox(1090,460,"motor (-)","#444444",78)
+    s += pinbox(1095,522,"anode","#cc0000",54) + pinbox(1165,522,"stripe","#cc0000",54)
+    s += pinbox(1265,522,"a","#444444",40) + pinbox(1335,522,"b","#444444",40)
+    s += pinbox(330,178,"1k","#00aa44",40)
+    s += pinbox(340,278,"Base","#00aa44",72) + pinbox(365,298,"Collector","#444444",72) + pinbox(365,320,"Emitter","#000000",72)
+    s += pinbox(520,185,"+","#e69500",40) + pinbox(520,208,"-","#44aa44",40)
     return ill_svg(s,1400,700)
 
 # ============ CAMERA BOX STEPS 8-14 ============
@@ -312,11 +312,11 @@ def c1_ill():
     s += wire([(850,116),(850,240),(790,240)],"#cc0000")                    # rail -> cap +
     s += wire([(790,265),(730,265),(730,518)],"#000000")                    # cap - -> GND rail
     s += junc(700,116,"#cc0000")
-    s += pinbox(245,105,"BAT+","#cc0000") + pinbox(245,140,"GND","#000000")
-    s += pinbox(250,262,"in","#cc0000") + pinbox(250,292,"out","#cc0000")
-    s += pinbox(540,170,"BAT+","#cc0000") + pinbox(540,450,"GND","#000000")
-    s += pinbox(790,240,"+ leg","#cc0000") + pinbox(790,265,"- stripe","#44aa44")
-    s += pinbox(880,518,"GND","#000000") + pinbox(625,518,"GND","#000000") + pinbox(730,518,"GND","#000000")
+    s += pinbox(245,105,"BAT+","#cc0000",40) + pinbox(245,140,"GND","#000000",40)
+    s += pinbox(250,262,"in","#cc0000",40) + pinbox(250,292,"out","#cc0000",40)
+    s += pinbox(540,170,"BAT+","#cc0000",40) + pinbox(540,450,"GND","#000000",40)
+    s += pinbox(790,240,"+ leg","#cc0000",64) + pinbox(790,265,"- stripe","#44aa44",64)
+    s += pinbox(880,518,"GND","#000000",40) + pinbox(625,518,"GND","#000000",40) + pinbox(730,518,"GND","#000000",40)
     return ill_svg(s)
 
 def c2_ill():
@@ -324,7 +324,7 @@ def c2_ill():
     s += rect(90,110,220,380,"#e8f0ff","#0066cc","XIAO",15,top=True)
     s += rect(560,90,420,32,"#fff0d6","#e69500","3V3 RAIL",13)
     s += wire([(285,150),(520,150),(520,106),(560,106)],"#e69500")
-    s += pinbox(250,150,"3V3","#e69500")
+    s += pinbox(250,150,"3V3","#e69500",40)
     s += pinbox(700,106,"tap","#e69500")
     s += txt(560,220,"Feeds OLED, MPU6050, VL53L1X (wired in step 12)",13,"#e69500","start","600")
     return ill_svg(s)
@@ -340,9 +340,9 @@ def c3_ill():
     s += wire([(240,230),(480,230),(480,299),(620,299)],"#9955bb")          # D2 -> DIN
     s += wire([(620,326),(540,326),(540,106),(560,106)],"#cc0000")          # VIN -> rail
     s += wire([(620,353),(460,353),(460,518)],"#000000")                    # GND -> rail
-    s += pinbox(240,170,"D0","#9955bb") + pinbox(240,200,"D1","#9955bb") + pinbox(240,230,"D2","#9955bb")
-    s += pinbox(620,245,"BCLK","#9955bb") + pinbox(620,272,"LRC","#9955bb") + pinbox(620,299,"DIN","#9955bb")
-    s += pinbox(620,326,"VIN","#cc0000") + pinbox(620,353,"GND","#000000")
+    s += pinbox(240,170,"D0","#9955bb",40) + pinbox(240,200,"D1","#9955bb",40) + pinbox(240,230,"D2","#9955bb",40)
+    s += pinbox(620,245,"BCLK","#9955bb",40) + pinbox(620,272,"LRC","#9955bb",40) + pinbox(620,299,"DIN","#9955bb",40)
+    s += pinbox(620,326,"VIN","#cc0000",40) + pinbox(620,353,"GND","#000000",40)
     s += txt(680,420,"SD_MODE: floating = L+R/2 enabled | GAIN: floating = 9dB - add NO resistors",12,"#9955bb","middle","700")
     return ill_svg(s)
 
@@ -352,8 +352,8 @@ def c4_ill():
     s += rect(640,150,260,160,"#fff3d6","#cc9900","Speaker 2W 8 ohm",13,top=True)
     s += wire([(368,215),(652,215)],"#444444")
     s += wire([(368,275),(652,275)],"#444444")
-    s += pinbox(300,215,"SPK+","#444444") + pinbox(300,275,"SPK-","#444444")
-    s += pinbox(720,215,"SPK+","#444444") + pinbox(720,275,"SPK-","#444444")
+    s += pinbox(300,215,"SPK+","#444444",40) + pinbox(300,275,"SPK-","#444444",40)
+    s += pinbox(720,215,"SPK+","#444444",40) + pinbox(720,275,"SPK-","#444444",40)
     s += txt(530,370,"BTL output: NEVER connect SPK+ or SPK- to GND - a short destroys the amp bridge",13,"#cc0000","middle","700")
     return ill_svg(s)
 
@@ -385,13 +385,13 @@ def c5_ill():
     s += wire([(625,330),(505,330),(505,538),(450,538)],"#000000")
     s += wire([(625,500),(515,500),(515,545),(450,545)],"#000000")
     # pins
-    s += pinbox(240,190,"D4 SDA","#0066ff") + pinbox(240,220,"D5 SCL","#cc9900")
-    s += pinbox(625,85,"VCC","#e69500") + pinbox(625,110,"GND","#000000")
-    s += pinbox(615,135,"SDA","#0066ff") + pinbox(615,160,"SCL","#cc9900")
-    s += pinbox(625,305,"VCC","#e69500") + pinbox(625,330,"GND","#000000")
-    s += pinbox(615,255,"SDA","#0066ff") + pinbox(615,280,"SCL","#cc9900")
-    s += pinbox(625,475,"VCC","#e69500") + pinbox(625,500,"GND","#000000")
-    s += pinbox(615,425,"SDA","#0066ff") + pinbox(615,450,"SCL","#cc9900")
+    s += pinbox(240,190,"D4 SDA","#0066ff",56) + pinbox(240,220,"D5 SCL","#cc9900",56)
+    s += pinbox(625,85,"VCC","#e69500",40) + pinbox(625,110,"GND","#000000",40)
+    s += pinbox(615,135,"SDA","#0066ff",40) + pinbox(615,160,"SCL","#cc9900",40)
+    s += pinbox(625,305,"VCC","#e69500",40) + pinbox(625,330,"GND","#000000",40)
+    s += pinbox(615,255,"SDA","#0066ff",40) + pinbox(615,280,"SCL","#cc9900",40)
+    s += pinbox(625,475,"VCC","#e69500",40) + pinbox(625,500,"GND","#000000",40)
+    s += pinbox(615,425,"SDA","#0066ff",40) + pinbox(615,450,"SCL","#cc9900",40)
     s += txt(680,575,"MPU6050 has 2.2k pull-ups built in (marked 222) - add NO external resistors",12,"#44aa44","middle","700")
     return ill_svg(s)
 
@@ -404,8 +404,8 @@ def c6_ill():
     s += wire([(240,200),(520,200),(520,240),(640,240)],"#ff4499")          # D3 -> DIN
     s += wire([(640,280),(545,280),(545,106),(560,106)],"#cc0000")          # VCC -> rail
     s += wire([(640,320),(530,320),(530,518)],"#000000")                    # GND -> rail
-    s += pinbox(240,200,"D3","#ff4499")
-    s += pinbox(640,240,"DIN","#ff4499") + pinbox(640,280,"VCC","#cc0000") + pinbox(640,320,"GND","#000000")
+    s += pinbox(240,200,"D3","#ff4499",40)
+    s += pinbox(640,240,"DIN","#ff4499",40) + pinbox(640,280,"VCC","#cc0000",40) + pinbox(640,320,"GND","#000000",40)
     s += txt(690,410,"DIN wired DIRECT from D3 - NO resistor (ignore the 330 ohm suggestion)",12.5,"#ff4499","middle","700")
     s += txt(690,435,"Flicker under 20% battery = intentional low-battery warning",12,"#777","middle","600")
     return ill_svg(s)
@@ -417,9 +417,9 @@ def c7_ill():
     s += rect(640,180,220,100,"#ffe9e9","#dd4444","Push button",14,top=True)
     s += wire([(240,160),(560,160),(560,215),(700,215)],"#ee8800")
     s += wire([(700,255),(600,255),(600,438),(480,438)],"#000000")
-    s += pinbox(240,160,"D7","#ee8800")
-    s += pinbox(700,215,"leg 1","#ee8800") + pinbox(700,255,"leg 2","#000000")
-    s += pinbox(480,438,"GND","#000000")
+    s += pinbox(240,160,"D7","#ee8800",40)
+    s += pinbox(700,215,"leg 1","#ee8800",48) + pinbox(700,255,"leg 2","#000000",48)
+    s += pinbox(480,438,"GND","#000000",40)
     s += txt(750,330,"INPUT_PULLUP: no resistor needed",12.5,"#dd4444","middle","700")
     return ill_svg(s)
 
@@ -436,8 +436,8 @@ def c8_ill():
     s += wire([(301,340),(360,340),(360,250),(460,250),(460,200)],"#44aa44")
     s += pinbox(265,190,"camera","#0066cc") + pinbox(460,170,"ribbon 21mm","#e69500")
     s += pinbox(260,340,"CS = GPIO21","#44aa44")
-    s += pinbox(470,320,"CLK GPIO42","#cc9900") + pinbox(470,350,"DAT GPIO41","#cc9900")
-    s += pinbox(280,490,"D8", "#cc0000") + pinbox(360,490,"D9","#cc0000") + pinbox(440,490,"D10","#cc0000")
+    s += pinbox(470,320,"CLK GPIO42","#cc9900",76) + pinbox(470,350,"DAT GPIO41","#cc9900",76)
+    s += pinbox(280,490,"D8", "#cc0000") + pinbox(360,490,"D9","#cc0000",40) + pinbox(440,490,"D10","#cc0000",40)
     s += txt(725,115,"Format card FAT32",13,"#222","start","600")
     s += txt(725,150,"Create folders:",13,"#222","start","400")
     s += txt(725,172,"/models  /audio  /shots  /logs",13,"#222","start","400")
@@ -517,25 +517,25 @@ def camera_full_ill(usb=False):
         w += wire([(52,300),(60,300)],"#666666",4)
     s += w
     # pins
-    s += pinbox(222,110,"BAT+","#cc0000") + pinbox(210,140,"3V3","#e69500")
-    s += pinbox(222,180,"D0","#9955bb") + pinbox(210,205,"D1","#9955bb") + pinbox(210,230,"D2","#9955bb")
-    s += pinbox(222,265,"D3","#ff4499") + pinbox(210,300,"D4","#0066ff") + pinbox(210,330,"D5","#cc9900")
-    s += pinbox(222,370,"D7","#ee8800") + pinbox(210,480,"GND","#000000")
-    s += pinbox(365,220,"BCLK","#9955bb") + pinbox(365,245,"LRC","#9955bb") + pinbox(365,270,"DIN","#9955bb")
-    s += pinbox(360,295,"VIN","#cc0000") + pinbox(390,212,"GND","#000000")
-    s += pinbox(426,240,"SPK+","#444444") + pinbox(426,280,"SPK-","#444444")
-    s += pinbox(560,200,"+","#cc0000") + pinbox(560,225,"-","#44aa44")
-    s += pinbox(1000,60,"BAT+","#cc0000") + pinbox(1000,90,"GND","#000000")
-    s += pinbox(1115,60,"in","#cc0000") + pinbox(1115,85,"out","#cc0000")
-    s += pinbox(800,165,"SDA","#0066ff") + pinbox(800,190,"SCL","#cc9900")
-    s += pinbox(800,215,"VCC","#e69500") + pinbox(800,238,"GND","#000000")
-    s += pinbox(800,292,"SDA","#0066ff") + pinbox(800,315,"SCL","#cc9900")
-    s += pinbox(800,338,"VCC","#e69500") + pinbox(800,358,"GND","#000000")
-    s += pinbox(800,425,"SDA","#0066ff") + pinbox(800,448,"SCL","#cc9900")
-    s += pinbox(800,471,"VCC","#e69500") + pinbox(800,494,"GND","#000000")
-    s += pinbox(1115,170,"SPK+","#444444") + pinbox(1115,200,"SPK-","#444444")
-    s += pinbox(1115,300,"DIN","#ff4499") + pinbox(1115,330,"VCC","#cc0000") + pinbox(1115,360,"GND","#000000")
-    s += pinbox(1115,445,"leg 1","#ee8800") + pinbox(1115,465,"leg 2","#000000")
+    s += pinbox(222,110,"BAT+","#cc0000",40) + pinbox(210,140,"3V3","#e69500",40)
+    s += pinbox(222,180,"D0","#9955bb",40) + pinbox(210,205,"D1","#9955bb",40) + pinbox(210,230,"D2","#9955bb",40)
+    s += pinbox(222,265,"D3","#ff4499",40) + pinbox(210,300,"D4","#0066ff",40) + pinbox(210,330,"D5","#cc9900",40)
+    s += pinbox(222,370,"D7","#ee8800",40) + pinbox(210,480,"GND","#000000",40)
+    s += pinbox(365,220,"BCLK","#9955bb",40) + pinbox(365,245,"LRC","#9955bb",40) + pinbox(365,270,"DIN","#9955bb",40)
+    s += pinbox(360,295,"VIN","#cc0000",40) + pinbox(390,212,"GND","#000000",40)
+    s += pinbox(426,240,"SPK+","#444444",40) + pinbox(426,280,"SPK-","#444444",40)
+    s += pinbox(560,200,"+","#cc0000",40) + pinbox(560,225,"-","#44aa44",40)
+    s += pinbox(1000,60,"BAT+","#cc0000",40) + pinbox(1000,90,"GND","#000000",40)
+    s += pinbox(1115,60,"in","#cc0000",40) + pinbox(1115,85,"out","#cc0000",40)
+    s += pinbox(800,165,"SDA","#0066ff",40) + pinbox(800,190,"SCL","#cc9900",40)
+    s += pinbox(800,215,"VCC","#e69500",40) + pinbox(800,238,"GND","#000000",40)
+    s += pinbox(800,292,"SDA","#0066ff",40) + pinbox(800,315,"SCL","#cc9900",40)
+    s += pinbox(800,338,"VCC","#e69500",40) + pinbox(800,358,"GND","#000000",40)
+    s += pinbox(800,425,"SDA","#0066ff",40) + pinbox(800,448,"SCL","#cc9900",40)
+    s += pinbox(800,471,"VCC","#e69500",40) + pinbox(800,494,"GND","#000000",40)
+    s += pinbox(1115,170,"SPK+","#444444",40) + pinbox(1115,200,"SPK-","#444444",40)
+    s += pinbox(1115,300,"DIN","#ff4499",40) + pinbox(1115,330,"VCC","#cc0000",40) + pinbox(1115,360,"GND","#000000",40)
+    s += pinbox(1115,445,"leg 1","#ee8800",48) + pinbox(1115,465,"leg 2","#000000",48)
     return ill_svg(s,1400,700)
 
 # ============ STEPS DATA ============
