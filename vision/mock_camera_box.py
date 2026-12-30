@@ -354,6 +354,29 @@ class Handler(BaseHTTPRequestHandler):
             with BOX.lock:
                 ev, BOX.events = BOX.events, []
             return self._json({"events": ev})
+        if path == "/selftest":
+            with BOX.lock:
+                have_frame = BOX.latest_jpeg is not None
+            rw = False
+            try:
+                os.makedirs(DATA_DIR, exist_ok=True)
+                p = os.path.join(DATA_DIR, ".selftest")
+                with open(p, "wb") as f:
+                    f.write(b"\xa5" * 64)
+                with open(p, "rb") as f:
+                    rw = f.read(64) == b"\xa5" * 64
+                os.remove(p)
+            except OSError:
+                pass
+            checks = {"camera_gray_mode": have_frame, "camera_jpeg_mode": have_frame,
+                      "sd_read_write": rw, "tof_ok": True, "tof_dist_mm": BOX.table_dist_mm,
+                      "mpu_ok": True, "tilt_deg": 0.5, "oled_ok": True, "amp_ok": True,
+                      "free_psram": 8000000, "calibration_loaded":
+                      os.path.isfile(os.path.join(DATA_DIR, "calib.json"))}
+            return self._json({"pass": all(checks[k] for k in
+                               ("camera_gray_mode", "camera_jpeg_mode", "sd_read_write",
+                                "tof_ok", "mpu_ok", "oled_ok")),
+                               "checks": checks})
         if path.startswith("/shots/"):
             return self._serve_shot(path)
         # static web app
@@ -495,6 +518,86 @@ class Handler(BaseHTTPRequestHandler):
             BOX.table_dist_mm = 815 + random.randint(-30, 30)
             print(f"[mock] recalibrated table_dist_mm={BOX.table_dist_mm}")
             return self._json({"ok": True, "table_dist_mm": BOX.table_dist_mm})
+
+        if u.path == "/calibrate/start":
+            with BOX.lock:
+                BOX.calib = {"baseline_gray": None, "balls": [], "cloth": None}
+            # grab a color frame for cloth stats + a gray baseline
+            frame = BOX.grab_frame()
+            if frame is None:
+                return self._json({"ok": False, "error": "no frame"}, 400)
+            hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+            h, w = hsv.shape[:2]
+            center = hsv[h // 5: h * 4 // 5, w // 5: w * 4 // 5]
+            ch, cs, cv_ = (int(x) for x in center.reshape(-1, 3).mean(axis=0))
+            gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 120))
+            with BOX.lock:
+                BOX.calib["baseline_gray"] = gray
+                BOX.calib["cloth"] = {"h": ch, "s": cs, "v": cv_, "luma": int(gray.mean())}
+            BOX.table_dist_mm = 815 + random.randint(-10, 10)
+            return self._json({"ok": True, "step": 1, "tilt_deg": 0.6,
+                               "table_dist_mm": BOX.table_dist_mm,
+                               "cloth": BOX.calib["cloth"],
+                               "next": "place ONE ball at the table center, then POST /calibrate/ball"})
+
+        if u.path == "/calibrate/ball":
+            calib = getattr(BOX, "calib", None)
+            if not calib or calib.get("baseline_gray") is None:
+                return self._json({"ok": False, "error": "run /calibrate/start first"}, 400)
+            # force a ball move so the diff has a blob to find (mock helper)
+            if BOX.synthetic:
+                BOX.scene.last_move = 0
+            frame = BOX.grab_frame()
+            gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 120))
+            diff = cv2.absdiff(gray, calib["baseline_gray"])
+            _, th = cv2.threshold(diff, 18, 255, cv2.THRESH_BINARY)
+            n, labels, stats, cents = cv2.connectedComponentsWithStats(th, 8)
+            best, best_area = None, 0
+            for i in range(1, n):
+                x, y, bw, bh, area = (int(v) for v in stats[i])
+                fill = area / float(bw * bh)
+                aspect = bw / float(bh)
+                if area > best_area and 15 <= area <= 3000 and fill > 0.45 and 0.6 < aspect < 1.7:
+                    best, best_area = (x, y, bw, bh, cents[i]), area
+            if best is None:
+                return self._json({"ok": False, "error": "no ball found",
+                                   "hint": "place exactly ONE ball near the table center"}, 400)
+            x, y, bw, bh, cent = best
+            hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+            fx, fy = int(cent[0] * frame.shape[1] / 160), int(cent[1] * frame.shape[0] / 120)
+            r = max(2, int(math.sqrt(best_area / math.pi)))
+            region = hsv[max(0, fy - r): fy + r, max(0, fx - r): fx + r]
+            bh_, bs_, bv_ = (int(v) for v in region.reshape(-1, 3).mean(axis=0))
+            radius = int(math.sqrt(best_area / math.pi))
+            with BOX.lock:
+                calib["balls"].append({"area_px": best_area, "radius_px": radius,
+                                       "hsv": [bh_, bs_, bv_]})
+                sample = len(calib["balls"])
+            return self._json({"ok": True, "step": 2, "sample": sample,
+                               "ball": {"area_px": best_area, "radius_px": radius,
+                                        "center": [int(cent[0]), int(cent[1])],
+                                        "hsv": [bh_, bs_, bv_]},
+                               "next": "repeat or POST /calibrate/finish"})
+
+        if u.path == "/calibrate/finish":
+            calib = getattr(BOX, "calib", None)
+            if not calib or not calib.get("balls"):
+                return self._json({"ok": False, "error": "need at least one ball sample (step 2)"}, 400)
+            radii = sorted(b["radius_px"] for b in calib["balls"])
+            radius = radii[len(radii) // 2]
+            area = math.pi * radius * radius
+            thresh = int(min(400, max(15, area * 0.35)))
+            SETTINGS["motion_thresh"] = thresh
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(os.path.join(DATA_DIR, "calib.json"), "w") as f:
+                json.dump({"version": 1, "table_dist_mm": BOX.table_dist_mm,
+                           "ball_radius_px": radius, "ball_area_px": int(area),
+                           "balls_sampled": len(calib["balls"]),
+                           "motion_thresh": thresh, "exposure_locked": True}, f, indent=2)
+            return self._json({"ok": True, "step": 3,
+                               "applied": {"motion_thresh": thresh, "ball_radius_px": radius,
+                                           "exposure_locked": True, "aec_value": 300},
+                               "saved": "mockdata/calib.json"})
 
         return self._send(404, b"unknown endpoint")
 

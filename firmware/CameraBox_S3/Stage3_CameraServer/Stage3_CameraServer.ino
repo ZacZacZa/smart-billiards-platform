@@ -313,6 +313,7 @@ void setup() {
   if (sdOk) { SD.mkdir("/shots"); SD.mkdir("/logs"); SD.mkdir("/www"); }
 
   camOk = initCamera();
+  loadCalibration();  // re-apply saved table calibration (thresholds, exposure lock)
 
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);

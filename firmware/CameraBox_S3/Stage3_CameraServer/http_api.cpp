@@ -23,6 +23,12 @@ void placeClear();
 void camSetGrayMode();
 void camSetStreamMode();
 
+// from calibration.cpp
+bool calibrateStart(char* out, size_t outLen, bool* ok);
+bool calibrateBall(char* out, size_t outLen, bool* ok);
+bool calibrateFinish(char* out, size_t outLen, bool* ok);
+bool selfTest(char* out, size_t outLen);
+
 static const char* CT_JSON = "application/json";
 
 // ── SMALL HELPERS ─────────────────────────────────────────────────────────────
@@ -359,6 +365,27 @@ static esp_err_t hRecalibrate(httpd_req_t* req) {
   return sendJson(req, json);
 }
 
+static esp_err_t hCalibStart(httpd_req_t* req) {
+  static char buf[512]; bool ok = false;
+  calibrateStart(buf, sizeof(buf), &ok);
+  return sendJson(req, buf, ok ? 200 : 400);
+}
+static esp_err_t hCalibBall(httpd_req_t* req) {
+  static char buf[512]; bool ok = false;
+  calibrateBall(buf, sizeof(buf), &ok);
+  return sendJson(req, buf, ok ? 200 : 400);
+}
+static esp_err_t hCalibFinish(httpd_req_t* req) {
+  static char buf[512]; bool ok = false;
+  calibrateFinish(buf, sizeof(buf), &ok);
+  return sendJson(req, buf, ok ? 200 : 400);
+}
+static esp_err_t hSelfTest(httpd_req_t* req) {
+  static char buf[768];
+  selfTest(buf, sizeof(buf));
+  return sendJson(req, buf);
+}
+
 // ── MJPEG STREAM (port 81) ────────────────────────────────────────────────────
 static esp_err_t hStream(httpd_req_t* req) {
   if (!camOk) {
@@ -417,7 +444,7 @@ static void reg(httpd_handle_t srv, const char* uri, httpd_method_t m, esp_err_t
 void startHttpServers() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = HTTP_PORT_API;
-  cfg.max_uri_handlers = 16;
+  cfg.max_uri_handlers = 24;
   cfg.uri_match_fn = httpd_uri_match_wildcard;
   cfg.lru_purge_enable = true;
   cfg.stack_size = 8192;
@@ -436,6 +463,10 @@ void startHttpServers() {
     reg(api, "/place/target",      HTTP_POST, hPlaceTarget);
     reg(api, "/place/clear",       HTTP_POST, hPlaceClear);
     reg(api, "/mount/recalibrate", HTTP_POST, hRecalibrate);
+    reg(api, "/calibrate/start",   HTTP_POST, hCalibStart);
+    reg(api, "/calibrate/ball",    HTTP_POST, hCalibBall);
+    reg(api, "/calibrate/finish",  HTTP_POST, hCalibFinish);
+    reg(api, "/selftest",          HTTP_GET,  hSelfTest);
     reg(api, "/*",                 HTTP_GET,  hStatic);  // wildcard LAST
     Serial.printf("[OK] HTTP API on port %d\n", HTTP_PORT_API);
   }

@@ -66,6 +66,27 @@ const DemoAPI = {
   async clearPlace() { return { ok: true }; },
   async saveSettings() { return { ok: true }; },
   async recalibrate() { return { ok: true }; },
+  async calibrateStart() {
+    return { ok: true, step: 1, tilt_deg: 0.5, table_dist_mm: 815,
+             cloth: { h: 60, s: 120, v: 90, luma: 85 }, demo: true };
+  },
+  async calibrateBall() {
+    this._n = (this._n || 0) + 1;
+    return { ok: true, step: 2, sample: this._n,
+             ball: { area_px: 78, radius_px: 5, center: [80, 60], hsv: [20, 200, 220] }, demo: true };
+  },
+  async calibrateFinish() {
+    return { ok: true, step: 3,
+             applied: { motion_thresh: 27, ball_radius_px: 5, exposure_locked: true, aec_value: 300 },
+             demo: true };
+  },
+  async selfTest() {
+    return { pass: true, demo: true,
+             checks: { camera_gray_mode: true, camera_jpeg_mode: true, sd_read_write: true,
+                       tof_ok: true, tof_dist_mm: 815, mpu_ok: true, tilt_deg: 0.5,
+                       oled_ok: true, amp_ok: true, free_psram: 8000000,
+                       calibration_loaded: true } };
+  },
 };
 
 const HardwareAPI = {
@@ -103,6 +124,10 @@ const HardwareAPI = {
   clearPlace() { return this._post("/place/clear"); },
   saveSettings(s) { return this._post("/settings", s); },
   recalibrate() { return this._post("/mount/recalibrate"); },
+  calibrateStart() { return this._post("/calibrate/start"); },
+  calibrateBall() { return this._post("/calibrate/ball"); },
+  calibrateFinish() { return this._post("/calibrate/finish"); },
+  selfTest() { return this._get("/selftest"); },
 };
 
 async function detectAPI() {

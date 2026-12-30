@@ -46,21 +46,32 @@ Upload the contents of `site/` at neocities.org/dashboard (same flow as Dungeon 
 1. Clamp the Camera Box above the table, camera pointing straight down, and power it on. The OLED shows the WiFi name.
 2. On your phone: join WiFi `SmartBilliards-CAM` (password `billiards123`).
 3. Open `http://192.168.4.1` in Safari. (Add to Home Screen for full-screen app feel.)
-4. Game tab → **Start game**. The box learns the table distance (keep the table clear for ~3 seconds), the OLED shows the timer and score, and auto-capture begins.
-5. Play. Every time the balls settle with nobody over the table, the box saves the layout (chime + green flash + state counter on OLED).
-6. **End game** when done. Captured states stay in History.
+4. **First time on a new table: run table calibration** (Settings → Start calibration, see 3.2). Once done it persists on the SD card and reloads at every boot.
+5. Game tab → **Start game**. The OLED shows the timer and score, and auto-capture begins.
+6. Play. Every time the balls settle with nobody over the table, the box saves the layout (chime + green flash + state counter on OLED).
+7. **End game** when done. Captured states stay in History.
 
-### 3.2 Mount warnings
+### 3.2 Table calibration (per-table setup)
+
+Every table is different: cloth color, mount height (ball size in pixels), lighting. Settings → **Start calibration** runs a 3-step wizard:
+
+1. **Empty table**: remove all balls, tap Measure. The box checks the mount (tilt < 10°, distance 300–2500 mm), learns the laser distance, captures an empty-table baseline, and samples the cloth color.
+2. **Measure a ball**: place exactly ONE ball at the table center, step back, tap Measure. The box diffs the live frame against the baseline to find the ball, measures its size in pixels and samples its color. Repeat with different balls (2–4 samples is plenty).
+3. **Finish**: the box derives the motion threshold from the measured ball size, **locks camera exposure and white balance** (so hands entering the frame no longer cause brightness drift = false motion detections), and saves everything to `/config/calib.json` on the SD card.
+
+Re-run calibration after moving the box to a different table or changing its height. Run **self-test** (same screen) any time to verify every subsystem Stage 3 depends on: both camera modes, SD read/write, ToF, IMU, OLED, amp, PSRAM.
+
+### 3.3 Mount warnings
 
 If the box is tilted more than ~10° or the laser distance is outside 300–2500 mm, the LED ring pulses red, the OLED shows `CHECK MOUNT!`, the app shows a red banner, and captures pause. Re-clamp, then tap **Recalibrate** (banner or Settings).
 
-### 3.3 Place mode (rebuild a layout)
+### 3.4 Place mode (rebuild a layout)
 
 1. History → open a game → open a state → **Place this layout**.
 2. The live view appears with the saved photo as a semi-transparent ghost (opacity slider).
 3. Move the balls to match. The box continuously compares the live view with the target; when the layout matches it plays a lock-in chime, turns the ring green, and the OLED shows `PLACE LOCKED!`.
 
-### 3.4 The Remote (Stage 1 firmware)
+### 3.5 The Remote (Stage 1 firmware)
 
 The Stage 1A Remote links over ESP-NOW: its keypresses reach the app (Settings → events), and the box heartbeat carries the state count. A dedicated Stage 3 Remote sketch (score buttons, OLED scoreboard) is planned future work.
 
@@ -84,6 +95,11 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/place/target` | POST | `{state: "/shots/<game>/state_XXXX.jpg"}` |
 | `/place/clear` | POST | Leave Place mode |
 | `/mount/recalibrate` | POST | Re-learn table distance (table must be clear) |
+| `/calibrate/start` | POST | Calibration step 1: mount check + baseline + cloth sample (empty table) |
+| `/calibrate/ball` | POST | Calibration step 2: measure one centered ball (repeatable) |
+| `/calibrate/finish` | POST | Calibration step 3: derive thresholds, lock exposure, save `/config/calib.json` |
+| `/selftest` | GET | Stage 3 readiness check per subsystem |
+| `/frame` | GET | Single VGA JPEG (legacy Python tracker endpoint) |
 
 ## 5. Development without hardware
 

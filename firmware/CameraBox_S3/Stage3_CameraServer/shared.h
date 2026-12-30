@@ -105,6 +105,8 @@ extern volatile bool     evGameEnded;
 void     startFsmTask();
 bool     captureSettledState();
 void     learnTableDistance();
+// calibration.cpp
+void     loadCalibration();
 // http_api.cpp
 void     startHttpServers();
 // espnow_relay.cpp

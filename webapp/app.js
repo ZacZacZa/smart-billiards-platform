@@ -270,10 +270,120 @@ async function renderGame() {
   });
 }
 
+/* ── CALIBRATION WIZARD ──────────────────────────────────── */
+const Calib = { step: 0, results: [] };
+
+const hsvDot = ([h, s, v]) => {
+  // hsv (OpenCV scale) → css color for a swatch dot
+  const hf = h * 2, sf = s / 255, vf = v / 255;
+  const c = vf * sf, x = c * (1 - Math.abs(((hf / 60) % 2) - 1)), m = vf - c;
+  let r = 0, g = 0, b = 0;
+  if (hf < 60) [r, g, b] = [c, x, 0]; else if (hf < 120) [r, g, b] = [x, c, 0];
+  else if (hf < 180) [r, g, b] = [0, c, x]; else if (hf < 240) [r, g, b] = [0, x, c];
+  else if (hf < 300) [r, g, b] = [x, 0, c]; else [r, g, b] = [c, 0, x];
+  return `rgb(${Math.round((r + m) * 255)},${Math.round((g + m) * 255)},${Math.round((b + m) * 255)})`;
+};
+
+function renderCalibWizard() {
+  const w = $("#calib-wizard");
+  if (!w) return;
+  if (Calib.step === 0) {
+    w.innerHTML = `
+      <h3 style="margin-bottom:8px">Table calibration</h3>
+      <div class="note">Adapts detection to THIS table: mount angle, distance,
+      cloth color, ball size and colors, camera exposure. Run it once per setup,
+      before the first game.</div>
+      <div class="settings-actions">
+        <button class="btn primary" id="calib-begin">Start calibration</button>
+        <button class="btn" id="selftest-btn">Run self-test</button>
+      </div>
+      <div class="note" id="calib-out"></div>`;
+    $("#calib-begin").onclick = () => { Calib.step = 1; renderCalibWizard(); };
+    $("#selftest-btn").onclick = runSelfTest;
+  } else if (Calib.step === 1) {
+    w.innerHTML = `
+      <h3 style="margin-bottom:8px">Step 1 / 3: empty table</h3>
+      <div class="note">Remove <b>ALL balls</b> and anything else from the table.
+      Keep your hands out of view.</div>
+      <div class="settings-actions">
+        <button class="btn primary" id="calib-start">Measure empty table</button>
+        <button class="btn" id="calib-cancel">Cancel</button>
+      </div>
+      <div class="note" id="calib-out"></div>`;
+    $("#calib-cancel").onclick = () => { Calib.step = 0; renderCalibWizard(); };
+    $("#calib-start").onclick = async () => {
+      $("#calib-out").textContent = "Measuring…";
+      const r = await App.api.calibrateStart();
+      if (!r.ok) {
+        $("#calib-out").innerHTML = `✖ ${r.error === "mount"
+          ? `Mount problem: tilt ${r.tilt_deg}°, distance ${r.dist_mm} mm. ${r.hint}`
+          : (r.error || "failed")}`;
+        return;
+      }
+      const c = r.cloth || {};
+      $("#calib-out").innerHTML =
+        `✔ Mount ok (tilt ${r.tilt_deg}°, distance ${r.table_dist_mm} mm)<br>` +
+        `✔ Cloth sampled <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${hsvDot([c.h || 0, c.s || 0, c.v || 0])}"></span>`;
+      Calib.step = 2;
+      setTimeout(renderCalibWizard, 1200);
+    };
+  } else if (Calib.step === 2) {
+    const samples = Calib.results.map((s, i) =>
+      `<div>Ball ${i + 1}: radius ${s.ball.radius_px}px ` +
+      `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${hsvDot(s.ball.hsv)}"></span></div>`).join("");
+    w.innerHTML = `
+      <h3 style="margin-bottom:8px">Step 2 / 3: measure a ball</h3>
+      <div class="note">Place <b>exactly ONE ball</b> at the table center, step back,
+      then measure. Repeat with different colored balls for better tuning
+      (${Calib.results.length} sampled so far).</div>
+      <div class="settings-actions">
+        <button class="btn primary" id="calib-ball">Measure ball</button>
+        <button class="btn" id="calib-finish" ${Calib.results.length ? "" : "disabled"}>Finish</button>
+        <button class="btn" id="calib-cancel">Cancel</button>
+      </div>
+      <div class="note" id="calib-out">${samples}</div>`;
+    $("#calib-cancel").onclick = () => { Calib.step = 0; Calib.results = []; renderCalibWizard(); };
+    $("#calib-ball").onclick = async () => {
+      $("#calib-out").innerHTML = "Measuring… keep still";
+      const r = await App.api.calibrateBall();
+      if (!r.ok) {
+        $("#calib-out").innerHTML = `✖ ${r.hint || r.error || "no ball found"}`;
+        return;
+      }
+      Calib.results.push(r);
+      renderCalibWizard();
+    };
+    const fin = $("#calib-finish");
+    if (fin) fin.onclick = async () => {
+      $("#calib-out").innerHTML = "Applying…";
+      const r = await App.api.calibrateFinish();
+      if (!r.ok) { $("#calib-out").innerHTML = `✖ ${r.error}`; return; }
+      Calib.step = 0;
+      Calib.results = [];
+      renderCalibWizard();
+      $("#calib-out").innerHTML =
+        `✔ Calibration saved.<br>Motion threshold → <b>${r.applied.motion_thresh}</b> ` +
+        `(ball radius ${r.applied.ball_radius_px}px), exposure locked.`;
+    };
+  }
+}
+
+async function runSelfTest() {
+  const out = $("#calib-out");
+  out.innerHTML = "Running self-test…";
+  const r = await App.api.selfTest();
+  const rows = Object.entries(r.checks || {}).map(([k, v]) => {
+    const ok = v === true || (typeof v === "number" && v > 0);
+    return `<div>${ok ? "✔" : "✖"} ${k.replaceAll("_", " ")}${typeof v === "boolean" ? "" : `: ${v}`}</div>`;
+  }).join("");
+  out.innerHTML = `<b>${r.pass ? "PASS" : "FAIL"}</b>${r.demo ? " (demo values)" : ""}<br>${rows}`;
+}
+
 /* ── SETTINGS tab ────────────────────────────────────────── */
 function renderSettings() {
   const v = $("#view");
   v.innerHTML = `
+    <div id="calib-wizard" class="game-row" style="cursor:default"></div>
     <div class="setting-row"><span>ToF obstruction margin (mm)</span>
       <input id="s-tof" type="number" value="150"></div>
     <div class="setting-row"><span>Motion threshold (changed px)</span>
@@ -282,7 +392,6 @@ function renderSettings() {
       <input id="s-settle" type="number" value="10"></div>
     <div class="settings-actions">
       <button class="btn primary" id="save-settings">Save to box</button>
-      <button class="btn" id="recal">Recalibrate mount</button>
     </div>
     <div class="note" id="settings-note">
       Mode: <b>${App.api.mode}</b>.
@@ -291,6 +400,8 @@ function renderSettings() {
       <b>http://192.168.4.1</b>. Add to Home Screen for full-screen use.
     </div>`;
 
+  renderCalibWizard();
+
   $("#save-settings").onclick = async () => {
     await App.api.saveSettings({
       tof_margin_mm: +$("#s-tof").value,
@@ -298,10 +409,6 @@ function renderSettings() {
       settle_frames: +$("#s-settle").value,
     });
     $("#settings-note").innerHTML = "Settings saved ✔";
-  };
-  $("#recal").onclick = async () => {
-    await App.api.recalibrate();
-    $("#settings-note").innerHTML = "Mount recalibrated ✔ (keep the table clear for 3 s next time)";
   };
 }
 
