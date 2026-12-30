@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d2818">
+<title>Smart Billiards</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <span id="title">🎱 Smart Billiards</span>
+  <span id="mode-badge" class="badge">connecting…</span>
+</header>
+
+<div id="mount-warning" class="hidden">
+  ⚠ Camera mount off-level or wrong height. Re-clamp the box, then
+  <button id="recal-btn">Recalibrate</button>
+</div>
+
+<main id="view"></main>
+
+<nav id="tabbar">
+  <button class="tab" data-tab="live">Live</button>
+  <button class="tab" data-tab="history">History</button>
+  <button class="tab" data-tab="place">Place</button>
+  <button class="tab" data-tab="game">Game</button>
+  <button class="tab" data-tab="settings">⚙</button>
+</nav>
+
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

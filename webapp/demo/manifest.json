@@ -1,0 +1,45 @@
+{
+  "demo_frames": [
+    "demo/frames/frame_0.jpg",
+    "demo/frames/frame_1.jpg",
+    "demo/frames/frame_2.jpg",
+    "demo/frames/frame_3.jpg",
+    "demo/frames/frame_4.jpg",
+    "demo/frames/frame_5.jpg"
+  ],
+  "game": {
+    "id": "DEMO-GAME",
+    "states": [
+      {
+        "file": "state_0001.jpg",
+        "epoch": 1798640723,
+        "url": "demo/states/state_0001.jpg"
+      },
+      {
+        "file": "state_0002.jpg",
+        "epoch": 1798640813,
+        "url": "demo/states/state_0002.jpg"
+      },
+      {
+        "file": "state_0003.jpg",
+        "epoch": 1798640903,
+        "url": "demo/states/state_0003.jpg"
+      },
+      {
+        "file": "state_0004.jpg",
+        "epoch": 1798640993,
+        "url": "demo/states/state_0004.jpg"
+      },
+      {
+        "file": "state_0005.jpg",
+        "epoch": 1798641083,
+        "url": "demo/states/state_0005.jpg"
+      },
+      {
+        "file": "state_0006.jpg",
+        "epoch": 1798641173,
+        "url": "demo/states/state_0006.jpg"
+      }
+    ]
+  }
+}
