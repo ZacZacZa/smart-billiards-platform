@@ -128,7 +128,20 @@ Regenerate the Neocities demo assets with `webapp/demo/generate_demo.py`.
 
 All S3 GPIOs are allocated, so battery % is a runtime estimate (100% → 5% over ~9.5 h uptime), flagged `"est": true` in telemetry. For accurate readings, add a MAX17048 fuel gauge (I2C 0x36) to the D4/D5 bus — supported by the wiring, just needs a code hook.
 
-## 8. Roadmap (next sessions)
+## 8. Maintaining this manual
+
+This file is the source of truth. The Google Doc copy is at
+https://docs.google.com/document/d/1CATPZGwWKJxvgePnAOJxuKHfMQeqAvYc3taxKXd_ynU/edit
+
+After editing, republish and re-apply the branding (publish wipes styling):
+
+```bash
+python3 ~/.claude/skills/publish-to-drive/publish_to_drive.py publish docs/SOFTWARE_MANUAL.md \
+  --update 1CATPZGwWKJxvgePnAOJxuKHfMQeqAvYc3taxKXd_ynU
+python3 scripts/apply_manual_branding.py
+```
+
+## 9. Roadmap (next sessions)
 
 - **Escape Game** (Remote-based): RFID clue scanning, haptic patterns, keypad ciphers — reuses this firmware's ESP-NOW + event plumbing.
 - **AI Object Recognition Box**: VLM HTTPS POST of a captured frame, spoken answer via the speaker.
