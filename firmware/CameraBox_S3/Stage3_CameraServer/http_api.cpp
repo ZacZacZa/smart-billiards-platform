@@ -148,6 +148,35 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
   return sendJson(req, json);
 }
 
+static esp_err_t hFrame(httpd_req_t* req) {
+  if (!camOk) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    return httpd_resp_send(req, "no camera", HTTPD_RESP_USE_STRLEN);
+  }
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+    g_state.camMode = CAM_STREAM;
+    xSemaphoreGive(stateMux);
+  }
+  esp_err_t res = ESP_FAIL;
+  if (xSemaphoreTake(camMux, pdMS_TO_TICKS(2000)) == pdTRUE) {
+    camSetStreamMode();
+    camera_fb_t* fb = esp_camera_fb_get();
+    if (fb) {
+      httpd_resp_set_type(req, "image/jpeg");
+      cors(req);
+      res = httpd_resp_send(req, (const char*)fb->buf, fb->len);
+      esp_camera_fb_return(fb);
+    }
+    camSetGrayMode();
+    xSemaphoreGive(camMux);
+  }
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+    g_state.camMode = CAM_GRAY;
+    xSemaphoreGive(stateMux);
+  }
+  return res;
+}
+
 static esp_err_t hStateLatest(httpd_req_t* req) {
   char url[96];
   if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -396,6 +425,7 @@ void startHttpServers() {
   httpd_handle_t api = NULL;
   if (httpd_start(&api, &cfg) == ESP_OK) {
     reg(api, "/telemetry",         HTTP_GET,  hTelemetry);
+    reg(api, "/frame",             HTTP_GET,  hFrame);
     reg(api, "/state/latest",      HTTP_GET,  hStateLatest);
     reg(api, "/history",           HTTP_GET,  hHistory);
     reg(api, "/events",            HTTP_GET,  hEvents);

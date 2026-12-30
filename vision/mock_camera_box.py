@@ -337,6 +337,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._mjpeg()
         if path == "/telemetry":
             return self._json(BOX.telemetry())
+        if path == "/frame":  # legacy Python tracker endpoint
+            with BOX.lock:
+                jpg = BOX.latest_jpeg
+            if not jpg:
+                return self._send(503, b"no frame yet")
+            return self._send(200, jpg, "image/jpeg")
         if path == "/state/latest":
             if not BOX.latest_state_url:
                 return self._send(404, b"no state captured yet")

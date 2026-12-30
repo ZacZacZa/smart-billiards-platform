@@ -406,19 +406,24 @@ ffmpeg -i yellow.aiff -ar 16000 -ac 1 yellow.wav
 
 ---
 
-## 10. Stage 3 — Billiards Tracker (Python)
+## 10. Stage 3 — Camera Box Server + Web App
 
-The Python tracker runs on your laptop connected to the same Wi-Fi as the Camera Box.
-The Camera Box serves a live MJPEG stream and telemetry endpoint (requires Stage 3 firmware extension — see `firmware/CameraBox_S3/` for future `Stage3_WebServer.ino`).
+Stage 3 is live: `firmware/CameraBox_S3/Stage3_CameraServer/` turns the Camera Box into an autonomous state recorder (ToF obstruction + IMU mount check + frame-diff settling → UXGA captures on SD), serving a companion **web app** at `http://192.168.4.1` (join the `SmartBilliards-CAM` WiFi). The app covers Live view, shot-by-shot History, Place mode (ghost overlay + lock-in chime), score/timer, and settings.
 
-### Quick start
+- **Full software manual:** `docs/SOFTWARE_MANUAL.md` (setup, usage, API, tuning)
+- **Web app source:** `webapp/` — also deployed to Neocities in demo mode (see `deploy/build_site.py`)
+- **Mock box for development:** `./.venv/bin/python vision/mock_camera_box.py --synthetic` → `http://localhost:8080/`
+
+The older Python laptop tracker below still works against the same HTTP API.
+
+### Quick start (legacy Python tracker)
 
 ```bash
 cd vision/
-python billiards_tracker.py --ip 192.168.1.42
+python billiards_tracker.py --ip 192.168.4.1
 ```
 
-Replace `192.168.1.42` with your Camera Box's IP address (shown on its OLED at startup, or find it in your router's DHCP table under hostname `esp32-s3`).
+With Stage 3 firmware the box is at `192.168.4.1` on its own `SmartBilliards-CAM` network. The tracker uses the same `/frame`-style API (mapped onto `/state/latest`, `/telemetry`, `/command`).
 
 **Demo mode (no hardware needed):**
 ```bash
