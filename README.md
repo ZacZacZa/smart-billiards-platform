@@ -13,15 +13,18 @@ A dual-unit portable system built inside two identical **100 × 68 × 50 mm** AB
 
 1. [Project Overview](#1-project-overview)
 2. [Hardware Build Guide](#2-hardware-build-guide)
-3. [Software Installation — Step by Step](#3-software-installation--step-by-step)
-4. [Flashing the Firmware](#4-flashing-the-firmware)
-5. [First Boot Verification](#5-first-boot-verification)
-6. [Stage 2 — Offline Object Recognition](#6-stage-2--offline-object-recognition)
-7. [Stage 3 — Billiards Tracker (Python)](#7-stage-3--billiards-tracker-python)
-8. [Game Modes Reference](#8-game-modes-reference)
-9. [SD Card Setup](#9-sd-card-setup)
-10. [Troubleshooting](#10-troubleshooting)
-11. [Credits & Links](#11-credits--links)
+3. [Components & Purchase List](#3-components--purchase-list)
+4. [Electrical Audit Notes](#4-electrical-audit-notes)
+5. [Power & Current Budget](#5-power--current-budget)
+6. [Software Installation — Step by Step](#6-software-installation--step-by-step)
+7. [Flashing the Firmware](#7-flashing-the-firmware)
+8. [First Boot Verification](#8-first-boot-verification)
+9. [Stage 2 — Offline Object Recognition](#9-stage-2--offline-object-recognition)
+10. [Stage 3 — Billiards Tracker (Python)](#10-stage-3--billiards-tracker-python)
+11. [Game Modes Reference](#11-game-modes-reference)
+12. [SD Card Setup](#12-sd-card-setup)
+13. [Troubleshooting](#13-troubleshooting)
+14. [Credits & Links](#14-credits--links)
 
 ---
 
@@ -49,9 +52,28 @@ Faces 4, 5, 6:           Empty comfortable grip surfaces
 
 ## 2. Hardware Build Guide
 
-Open the interactive assembly diagrams in a browser:
-- `diagrams/camera_box_assembly.html` — Camera Box 6-face layout + perfboard wiring
-- `diagrams/remote_assembly.html` — Remote 6-face layout + perfboard wiring
+### Assembly Deck (Lego-style, step-by-step)
+
+The full 19-slide assembly deck with cable counts, instruction text, and pin-level diagrams:
+
+- **Google Slides (v5.1, 16:9):** https://docs.google.com/presentation/d/1iN5WvocQ2NHcRsU2QbhhD1iWUonvbamrFG-nSjXtbwI/edit
+- **Printable PDF:** https://drive.google.com/file/d/10FlNodUxH1yOj4PKCEQRxTUPORj-JTUI/view
+- **Local files:** `diagrams/assembly_deck/v5/`
+
+Each slide shows: YOU NEED (parts + cable count), perfboard layout, pin-to-pin cable routing, INSTRUCTIONS text, and MULTIMETER TEST.
+
+### Interactive wiring diagrams (Lucid)
+
+| Unit | Link |
+|---|---|
+| Remote v4 (pin-level) | https://lucid.app/lucidchart/cdcda9df-6a4b-4869-930a-1c52d1b41455/edit |
+| Camera Box v3 (pin-level) | https://lucid.app/lucidchart/08dcc717-e374-4461-a802-21f218a54951/edit |
+
+### HTML face-layout diagrams
+
+Open in a browser for scaled 2.5 px/mm unfolded nets showing exact component placement:
+- `diagrams/camera_box_assembly.html`
+- `diagrams/remote_assembly.html`
 
 ### Critical pre-assembly checks
 
@@ -61,6 +83,7 @@ Open the interactive assembly diagrams in a browser:
 4. **Speaker BTL**: never connect either speaker lead to GND
 5. **MicroSD pins D8/D9/D10** on the S3: leave completely unconnected — Sense board routes these internally
 6. **WS2812B DIN**: direct connection from D3, no 330 Ω resistor
+7. **Motor (+)**: connect to 3V3 rail — never to BAT+. At 4.2 V fully charged, BAT+ exceeds the 3 V motor rating
 
 ### Multimeter pre-power checks (Lexman LX-M-1000)
 
@@ -76,7 +99,99 @@ Open the interactive assembly diagrams in a browser:
 
 ---
 
-## 3. Software Installation — Step by Step
+## 3. Components & Purchase List
+
+### Still to buy
+
+| Component | Qty | Purpose |
+|---|---|---|
+| 100 nF film capacitor | 1 | Remote — across vibration motor terminals (brush-noise EMI suppression) |
+| 1N4148 signal diode | 1 | Remote — flyback protection across motor (stripe/cathode to motor+) |
+| 100 uF electrolytic, ≥10 V | 1 | Remote — 3V3 rail bulk decoupling (stripe leg to GND) |
+
+### Already owned / in kit
+
+| Component | Qty | Purpose |
+|---|---|---|
+| 2N2222A NPN transistor | 1 | Remote — motor driver (verify E-B-C pinout before soldering) |
+| 1 kΩ resistor | 1 | Remote — 2N2222A base resistor |
+| 470 uF / 25 V electrolytic | 1 | Camera Box — V_BAT_SW rail smoothing (stripe leg to GND) |
+
+### What you do NOT need to buy
+
+- **330 Ω on WS2812B DIN**: direct connection per spec — do not add
+- **100 kΩ on MAX98357A SD_MODE**: floating SD_MODE is correct (enables L+R/2 sum mode)
+- **External I2C pull-up resistors**: MPU6050 breakout has built-in 2.2 kΩ pull-ups (marked 222)
+- **Additional 2.2 kΩ resistors**: only needed if I2C fails at 400 kHz (see Section 4)
+
+---
+
+## 4. Electrical Audit Notes
+
+### I2C Pull-up Resistors — Camera Box 400 kHz bus
+
+The three I2C breakout modules (OLED, MPU6050, VL53L1X) carry onboard pull-up resistors. At 400 kHz, the parallel combination of three sets can drop below 1 kΩ, which is too aggressive.
+
+**If initialization fails at 400 kHz** (any sensor shows `N` in the diagnostic HUD):
+- Do **not** add external pull-ups in parallel
+- Option A: Reduce bus speed with `Wire.setClock(200000)` in Stage 1B firmware
+- Option B: Add 2.2 kΩ external pull-ups from D4 → 3V3 and D5 → 3V3, then remove (desolder or cut) the onboard pull-ups from one module
+
+### Vibration Motor Supply Voltage
+
+The coin vibrator is rated 3 V / 80 mA. With a 2N2222A Vce(sat) of approximately 0.4 V, the effective voltage at the motor is approximately 2.9 V from the 3V3 rail — ideal. **Never wire motor+ to BAT+**: at 4.2 V fully charged, that exceeds the 3 V motor rating.
+
+### WS2812B Low-Battery Flicker (intentional)
+
+The WS2812B ring requires VCC ≥ 3.5 V. When the LiPo drops below approximately 20% charge, the LEDs may flicker or display incorrect colours. This is intentional and serves as a visual low-battery warning. No hardware change required.
+
+---
+
+## 5. Power & Current Budget
+
+### Camera Box (XIAO ESP32-S3 Sense)
+
+**Main rail V_BAT_SW = 3.5–4.2 V**
+
+| Consumer | Typical | Peak |
+|---|---|---|
+| XIAO ESP32-S3 (WiFi active) | 200 mA | 400 mA |
+| WS2812B ring (55/255 brightness) | 155 mA | 155 mA |
+| MAX98357A (audio playback) | 120 mA | 500 mA |
+| **Total** | **475 mA (~4.2 h on 2000 mAh)** | **~1.05 A (within 1C)** |
+
+**3V3 rail consumers**
+
+| Consumer | Current |
+|---|---|
+| OV5640 camera | 45 mA |
+| SH1106 OLED | 25 mA |
+| MPU6050 IMU | 4 mA |
+| VL53L1X ToF (active) | 40 mA |
+| **Total** | **~114 mA (well within XIAO ~700 mA output)** |
+
+### Wireless Remote (XIAO ESP32-C6)
+
+**Main rail BAT+ = 3.5–4.2 V**
+
+| Consumer | Typical |
+|---|---|
+| XIAO ESP32-C6 (WiFi active) | 160 mA (> 8 h on 1350 mAh at idle) |
+
+**3V3 rail consumers**
+
+| Consumer | Typical | Peak |
+|---|---|---|
+| SH1106 OLED | 25 mA | 25 mA |
+| PN532 NFC (scanning) | 150 mA | 150 mA |
+| Coin vibrator motor | 100 mA | 100 mA |
+| **Total** | **~276 mA** | **~335 mA (~4 h on 1350 mAh)** |
+
+> All components pass voltage compatibility checks. The only marginal item is the WS2812B at < 20% battery (3.5 V = minimum VCC spec) — acceptable by design (see Section 4).
+
+---
+
+## 6. Software Installation — Step by Step
 
 ### Step 1 — Install Arduino IDE
 
@@ -178,7 +293,7 @@ Create these folders on the SD card before first use:
 
 ---
 
-## 4. Flashing the Firmware
+## 7. Flashing the Firmware
 
 ### Flash the Remote first
 
@@ -202,7 +317,7 @@ After flashing, go to **Tools → Serial Monitor**, set baud rate to **115200**.
 
 ---
 
-## 5. First Boot Verification
+## 8. First Boot Verification
 
 Power on both units (switch ON). Expected behavior:
 
@@ -232,7 +347,7 @@ If any flag shows `N`:
 
 ---
 
-## 6. Stage 2 — Offline Object Recognition
+## 9. Stage 2 — Offline Object Recognition
 
 Stage 2 adds CNN-based recognition. The box works **entirely offline** — no internet needed after setup.
 
@@ -291,7 +406,7 @@ ffmpeg -i yellow.aiff -ar 16000 -ac 1 yellow.wav
 
 ---
 
-## 7. Stage 3 — Billiards Tracker (Python)
+## 10. Stage 3 — Billiards Tracker (Python)
 
 The Python tracker runs on your laptop connected to the same Wi-Fi as the Camera Box.
 The Camera Box serves a live MJPEG stream and telemetry endpoint (requires Stage 3 firmware extension — see `firmware/CameraBox_S3/` for future `Stage3_WebServer.ino`).
@@ -331,7 +446,7 @@ Uses your laptop webcam. Place any colorful balls in front of it.
 
 ---
 
-## 8. Game Modes Reference
+## 11. Game Modes Reference
 
 All modes are available via the 4×3 keypad on the Remote or by tapping RFID badges.
 
@@ -360,7 +475,7 @@ Tap an NFC card or badge under the Remote (Face 2). The PN532 reads the UID and 
 
 ---
 
-## 9. SD Card Setup
+## 12. SD Card Setup
 
 The 32 GB MicroSD card must be formatted **FAT32** (see Step 5 above).
 
@@ -404,7 +519,7 @@ After generating, convert to 16 kHz mono WAV and place in `/audio/`.
 
 ---
 
-## 10. Troubleshooting
+## 13. Troubleshooting
 
 ### Remote
 
@@ -446,7 +561,19 @@ After generating, convert to 16 kHz mono WAV and place in `/audio/`.
 
 ---
 
-## 11. Credits & Links
+## 14. Credits & Links
+
+### Master V2 Specification Document (full hardware, firmware & AI spec)
+[Smart Billiards V2 Google Doc](https://docs.google.com/document/d/1Fn7xkwL-mkdPCTcZpNc21cy3QYZQW9iTvatlQCtvz3M/edit)
+Includes: component specs, wiring tables, Stage 1A/1B firmware source, complete assembly steps (sections 1–14), electrical audit notes, and power budget.
+
+### Assembly Deck (Lego-style step-by-step)
+- [Google Slides v5.1](https://docs.google.com/presentation/d/1iN5WvocQ2NHcRsU2QbhhD1iWUonvbamrFG-nSjXtbwI/edit) — 19 slides, 16 steps, all cables shown, pin labels inside components
+- [Printable PDF](https://drive.google.com/file/d/10FlNodUxH1yOj4PKCEQRxTUPORj-JTUI/view)
+
+### Wiring diagrams (Lucid, interactive)
+- [Remote v4](https://lucid.app/lucidchart/cdcda9df-6a4b-4869-930a-1c52d1b41455/edit)
+- [Camera Box v3](https://lucid.app/lucidchart/08dcc717-e374-4461-a802-21f218a54951/edit)
 
 ### Official hardware documentation
 - [XIAO ESP32-C6 Getting Started](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/)
@@ -468,9 +595,6 @@ After generating, convert to 16 kHz mono WAV and place in `/audio/`.
 - [TensorFlow Lite for Microcontrollers](https://www.tensorflow.org/lite/microcontrollers)
 - [Edge Impulse (free custom model training)](https://edgeimpulse.com)
 - [Teachable Machine (Google)](https://teachablemachine.withgoogle.com)
-
-### Master V2 Hardware & Firmware Specification
-[Smart Billiards V2 Google Doc](https://docs.google.com/document/d/1Fn7xkwL-mkdPCTcZpNc21cy3QYZQW9iTvatlQCtvz3M/edit)
 
 ---
 
