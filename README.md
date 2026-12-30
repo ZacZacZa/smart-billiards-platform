@@ -410,7 +410,7 @@ ffmpeg -i yellow.aiff -ar 16000 -ac 1 yellow.wav
 
 Stage 3 is live: `firmware/CameraBox_S3/Stage3_CameraServer/` turns the Camera Box into an autonomous state recorder (ToF obstruction + IMU mount check + frame-diff settling → UXGA captures on SD), serving a companion **web app** at `http://192.168.4.1` (join the `SmartBilliards-CAM` WiFi). The app covers Live view, shot-by-shot History, Place mode (ghost overlay + lock-in chime), score/timer, and settings.
 
-- **Full software manual:** `docs/SOFTWARE_MANUAL.md` (setup, usage, API, tuning)
+- **Full software manual:** `docs/SOFTWARE_MANUAL.md` (setup, usage, API, tuning) — also as [Google Doc](https://docs.google.com/document/d/1CATPZGwWKJxvgePnAOJxuKHfMQeqAvYc3taxKXd_ynU/edit)
 - **Web app source:** `webapp/` — also deployed to Neocities in demo mode (see `deploy/build_site.py`)
 - **Mock box for development:** `./.venv/bin/python vision/mock_camera_box.py --synthetic` → `http://localhost:8080/`
 
