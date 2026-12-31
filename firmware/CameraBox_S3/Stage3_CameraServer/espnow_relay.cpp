@@ -14,6 +14,7 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include "shared.h"
+#include "escape_protocol.h"
 
 enum MsgType : uint8_t {
   MSG_STATE_HEARTBEAT = 1,
@@ -50,6 +51,17 @@ static void onDataRecv(const esp_now_recv_info_t* info, const uint8_t* data, int
 #else
 static void onDataRecv(const uint8_t* mac, const uint8_t* data, int len) {
 #endif
+  // escape packets (54 bytes) route to the companion-mode handler;
+  // diag packets (21 bytes) keep the original behavior. Never both.
+  if (len == sizeof(EscapePacket)) {
+    EscapePacket tmp;
+    memcpy(&tmp, data, sizeof(EscapePacket));
+    if (tmp.senderRole == 1) {
+      lastRemoteRxMs = millis();
+      escapeOnPacket(&tmp);   // queues only, never blocks
+    }
+    return;
+  }
   if (len != sizeof(DiagPacket)) return;
   DiagPacket tmp;
   memcpy(&tmp, data, sizeof(DiagPacket));
@@ -75,6 +87,27 @@ void initEspNow() {
   Serial.println("[OK] ESP-NOW ready (broadcast, channel "  "1)");
 }
 
+// heartbeat with score/state count — called by espNowTick (billiards) and by
+// escapeTick (companion, so the Remote keeps showing CAM OK there too)
+void espNowHeartbeat() {
+  if (millis() - lastHeartbeatMs <= 2000) return;
+  lastHeartbeatMs = millis();
+  SharedState s;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(10)) == pdTRUE) {
+    s = g_state;
+    xSemaphoreGive(stateMux);
+    txPkt.senderRole = 2;
+    txPkt.msgType    = MSG_STATE_HEARTBEAT;
+    txPkt.seqId++;
+    txPkt.tofDistMm  = s.liveDistMm;
+    txPkt.pitchDeg10 = (int16_t)(s.tiltDeg * 10.0f);
+    txPkt.rollDeg10  = 0;
+    txPkt.hwFlags    = (s.gameActive ? 0x10 : 0) | (s.mountOk ? 0x04 : 0);
+    txPkt.shotCount  = s.statesCaptured;
+    esp_now_send(BROADCAST_MAC, (const uint8_t*)&txPkt, sizeof(txPkt));
+  }
+}
+
 void espNowTick() {
   // consume remote inputs → events
   if (gotRemotePkt) {
@@ -91,23 +124,5 @@ void espNowTick() {
       pushEvent("remote_button", "");
     }
   }
-
-  // heartbeat with score/state count every 2 s
-  if (millis() - lastHeartbeatMs > 2000) {
-    lastHeartbeatMs = millis();
-    SharedState s;
-    if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(10)) == pdTRUE) {
-      s = g_state;
-      xSemaphoreGive(stateMux);
-      txPkt.senderRole = 2;
-      txPkt.msgType    = MSG_STATE_HEARTBEAT;
-      txPkt.seqId++;
-      txPkt.tofDistMm  = s.liveDistMm;
-      txPkt.pitchDeg10 = (int16_t)(s.tiltDeg * 10.0f);
-      txPkt.rollDeg10  = 0;
-      txPkt.hwFlags    = (s.gameActive ? 0x10 : 0) | (s.mountOk ? 0x04 : 0);
-      txPkt.shotCount  = s.statesCaptured;
-      esp_now_send(BROADCAST_MAC, (const uint8_t*)&txPkt, sizeof(txPkt));
-    }
-  }
+  espNowHeartbeat();
 }

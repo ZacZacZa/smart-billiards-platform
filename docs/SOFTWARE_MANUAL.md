@@ -48,7 +48,7 @@ At power-on the box shows a mode menu on the OLED before anything else starts:
 | Mode | What it is |
 |------|------------|
 | **1 BILLIARD** | The pool-table recorder: WiFi AP + web app + auto-capture (everything in this manual) |
-| **2 COMPANION** | The Escape Game perception box (Stage 4, in development; shows a placeholder screen for now) |
+| **2 COMPANION** | The Escape Game perception box: enrolls and recognizes objects held in front of the lens, drives the LED ring and spoken feedback for the escape game, and serves the `/escape/*` endpoints below. Full guide: `docs/ESCAPE_GAME.md` |
 
 Use the **side button** (D7):
 
@@ -116,6 +116,14 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/calibrate/finish` | POST | Calibration step 3: derive thresholds, lock exposure, save `/config/calib.json` |
 | `/selftest` | GET | Stage 3 readiness check per subsystem |
 | `/frame` | GET | Single VGA JPEG (legacy Python tracker endpoint) |
+| `/escape/enroll` | POST | COMPANION only: `{name, timeout_ms?}` → enroll the held object, returns `{id, name, hue, area}` |
+| `/escape/objects` | GET | COMPANION only: enrolled object list |
+| `/escape/objects/<id>` | DELETE | COMPANION only: remove one object |
+| `/escape/verify` | POST/GET | COMPANION only: `{judge, target, timeout_ms?}` arms judging; GET polls `{status, label, confidence}` |
+| `/escape/ring` | POST | COMPANION only: `{pattern, rgb}` LED ring override |
+| `/escape/baseline` | POST | COMPANION only: re-capture the empty-scene recognition baseline |
+
+In COMPANION mode `/frame` and `/stream` are disabled (the escape judge owns the camera), and `/telemetry` gains an `escape` block (verify status, ring, object list).
 
 ## 5. Development without hardware
 
@@ -159,7 +167,7 @@ python3 scripts/apply_manual_branding.py
 
 ## 9. Roadmap (next sessions)
 
-- **Escape Game / Companion mode** (in progress): the boot menu's COMPANION mode will boot the Stage 4 escape firmware. The ESP-NOW protocol is defined in `escape_protocol.h` (badge scans, verify/enroll via camera judge, ring effects), and the mock already serves the `/escape/*` HTTP endpoints for web app development.
+- **Escape Game / Companion mode** (landed, pending first compile + hardware): COMPANION boot mode runs the full escape box firmware (`escape.cpp` + `recognize.cpp`): object enrollment, camera judging, LED ring and spoken feedback, `/escape/*` endpoints, ESP-NOW `escape_protocol.h` link to the Stage 4 Remote sketch. Guide: `docs/ESCAPE_GAME.md`. Remaining: Arduino IDE compile pass, on-hardware tuning of the recognition thresholds (validated in the mock), spoken-line WAV set.
 - **AI Object Recognition Box**: VLM HTTPS POST of a captured frame, spoken answer via the speaker.
 - **Real ball tracking**: per-ball positions, pocket detection, 4-corner homography warp (math already prototyped in `vision/billiards_tracker.py`).
 - **Stage 3 Remote sketch**: score buttons and scoreboard on the Remote OLED.

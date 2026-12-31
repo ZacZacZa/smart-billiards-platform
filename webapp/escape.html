@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0d2818">
+<title>Escape Game — Dev Panel</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main { padding: 12px 14px 30px; overflow-y: auto; }
+  .card {
+    background: var(--felt);
+    border: 1px solid #1d5c38;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  input[type=text], select {
+    background: var(--rail); color: var(--text);
+    border: 1px solid #1d5c38; border-radius: 6px; padding: 7px 9px; font-size: 14px;
+  }
+  button {
+    background: #14532d; color: var(--accent); border: 1px solid #1d5c38;
+    border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer;
+  }
+  button:active { filter: brightness(1.3); }
+  button.danger { background: #7f1d1d; color: #fecaca; }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  #live-img { width: 100%; border-radius: 8px; background: #000; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { padding: 4px 6px; text-align: left; border-bottom: 1px solid #14442a; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+  #verdict { font-size: 15px; font-weight: 600; min-height: 22px; }
+  #verdict.match { color: var(--accent); }
+  #verdict.no_match, #verdict.timeout { color: var(--danger); }
+  #verdict.pending { color: var(--warn); }
+  #log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-dim);
+         max-height: 160px; overflow-y: auto; white-space: pre-wrap; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header id="topbar">
+  <span id="title">🗝 Escape Game <span style="font-weight:400;font-size:12px;color:var(--text-dim)">dev panel</span></span>
+  <a href="/" class="badge hw" style="text-decoration:none">← billiards</a>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Camera</h2>
+    <img id="live-img" alt="live view">
+    <div class="row" style="margin-top:8px">
+      <button id="baseline-btn">Re-capture baseline</button>
+      <span id="tof" style="font-size:12px;color:var(--text-dim)"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Plant object (dev stand-in for holding it to the lens)</h2>
+    <div class="row">
+      <select id="plant-color">
+        <option value="0,0,220">red</option>
+        <option value="255,0,0">blue</option>
+        <option value="0,220,220">yellow</option>
+        <option value="0,200,0">green</option>
+        <option value="0,140,255">orange</option>
+        <option value="200,0,200">purple</option>
+        <option value="240,240,240">white</option>
+        <option value="20,20,20">black</option>
+      </select>
+      <select id="plant-shape">
+        <option value="circle">circle</option>
+        <option value="square">square</option>
+        <option value="triangle">triangle</option>
+      </select>
+      <input type="text" id="plant-label" placeholder="label (imagenet stub)" size="14">
+    </div>
+    <div class="row">
+      <button id="plant-btn">Hold up object</button>
+      <button id="remove-btn" class="danger">Take away</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Enrolled objects (box object DB)</h2>
+    <div class="row">
+      <input type="text" id="enroll-name" placeholder="name e.g. brass_key" size="18">
+      <button id="enroll-btn">Enroll held object</button>
+    </div>
+    <table id="objects-table">
+      <thead><tr><th></th><th>id</th><th>name</th><th>hue</th><th>area</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Verify (riddle judging)</h2>
+    <div class="row">
+      <select id="verify-judge">
+        <option value="object">enrolled object</option>
+        <option value="color">color</option>
+        <option value="imagenet">imagenet (stub)</option>
+      </select>
+      <input type="text" id="verify-target" placeholder="target e.g. brass_key / red" size="18">
+      <button id="verify-btn">Judge</button>
+    </div>
+    <div id="verdict"></div>
+    <div id="verdict-detail" style="font-size:12px;color:var(--text-dim)"></div>
+  </div>
+
+  <div class="card">
+    <h2>LED ring</h2>
+    <div class="row">
+      <button class="small" data-ring="off">off</button>
+      <button class="small" data-ring="pulse_white">pulse white</button>
+      <button class="small" data-ring="spin_cyan">spin cyan</button>
+      <button class="small" data-ring="flash_green">flash green</button>
+      <button class="small" data-ring="flash_red">flash red</button>
+      <button class="small" data-ring="rainbow">rainbow</button>
+    </div>
+    <div id="ring-state" style="font-size:12px;color:var(--text-dim)"></div>
+  </div>
+
+  <div class="card">
+    <h2>Events</h2>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script src="escape.js"></script>
+</body>
+</html>

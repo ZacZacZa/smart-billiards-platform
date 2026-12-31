@@ -3,7 +3,7 @@
  *
  * The Camera Box has two identities, picked with the side button (D7, to GND):
  *   1. BILLIARD   → Stage 3 capture server (WiFi AP + web app + capture FSM)
- *   2. COMPANION  → Escape Game companion box (stub — firmware is a later stage)
+ *   2. COMPANION  → Escape Game box (escape.cpp: enroll/judge/ring/audio)
  *
  * Button semantics on the menu:
  *   short press  (< 0.5 s)  → switch between the two modes
@@ -114,41 +114,5 @@ AppMode runModeMenu() {
   }
 }
 
-// ── COMPANION STUB (Escape Game firmware = later stage) ──────────────────────
-static void drawCompanionScreen() {
-  if (!oledOk) return;
-  if (xSemaphoreTake(wireMux, pdMS_TO_TICKS(50)) != pdTRUE) return;
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_7x14B_tr);
-  u8g2.drawStr(13, 13, "COMPANION MODE");
-  u8g2.drawHLine(0, 17, 128);
-  u8g2.setFont(u8g2_font_6x10_tf);
-  u8g2.drawStr(0, 32, "Escape Game box");
-  u8g2.drawStr(0, 44, "firmware: next stage");
-  u8g2.setFont(u8g2_font_5x8_tf);
-  u8g2.drawStr(0, 63, "long press = mode menu");
-  u8g2.sendBuffer();
-  xSemaphoreGive(wireMux);
-}
-
-void runCompanionIdle() {
-  Serial.println("[MODE] Companion (Escape Game) selected — stub until that stage");
-  strip.fill(strip.Color(0, SAFE_LED_BRI / 2, SAFE_LED_BRI));
-  strip.show();
-  for (;;) {
-    drawCompanionScreen();
-    if (btnDown()) {
-      uint32_t t0 = millis();
-      while (btnDown()) {
-        if (millis() - t0 >= LONGPRESS_MS) {
-          if (ampOk) playToneHz(880.0f, 90);
-          Serial.println("[MODE] long press → reboot to mode menu");
-          delay(300);
-          ESP.restart();      // clean path back to the boot menu
-        }
-        delay(10);
-      }
-    }
-    delay(100);
-  }
-}
+// (the old runCompanionIdle() stub was removed when the real escape firmware
+// landed — companion mode now boots into escape.cpp via setup())

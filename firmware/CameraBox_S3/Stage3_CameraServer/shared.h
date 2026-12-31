@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include "escape_protocol.h"
 
 // ── EXTERNAL PINS (XIAO ESP32-S3 Sense) — same map as Stage 1B ───────────────
 #define PIN_I2S_BCLK  D0   // MAX98357A bit clock
@@ -95,6 +96,16 @@ struct SharedState {
 
   CamMode  camMode  = CAM_GRAY;
   uint8_t  batteryPct = 100;    // runtime estimate (no free ADC pin; see manual)
+
+  // ── escape mode (APP_COMPANION) ──
+  uint8_t  escVerify   = ESC_VSTATUS_NONE;  // EscVerifyStatus
+  char     escLabel[ESC_TEXT_LEN] = "";     // identified label (also on a miss)
+  uint8_t  escConf     = 0;                 // 0-255
+  uint8_t  escJudge    = ESC_JUDGE_COLOR;
+  char     escTarget[ESC_TEXT_LEN] = "";
+  uint8_t  escRingPattern = ESC_RING_OFF;   // EscRingPattern
+  uint8_t  escRingR = 0, escRingG = 0, escRingB = 0;
+  uint8_t  escObjectCount = 0;
 };
 
 // ── CROSS-FILE GLOBALS (defined in the .ino) ─────────────────────────────────
@@ -120,7 +131,16 @@ extern volatile bool    g_modeSelected;
 // ── CROSS-FILE FUNCTIONS ──────────────────────────────────────────────────────
 // mode_menu.cpp
 AppMode  runModeMenu();       // blocks until the side button validates a mode
-void     runCompanionIdle();  // Escape Game stub; long press reboots to the menu
+// escape.cpp (APP_COMPANION mode)
+void     escapeInit();                     // load object DB + baseline (setup, companion)
+void     escapeTick();                     // loop: verify FSM + ring render + heartbeat
+void     escapeOnPacket(const EscapePacket* pkt);   // ESP-NOW input (from espnow_relay)
+bool     escapeVerifyArm(uint8_t riddleId, uint8_t judge, const char* target, uint32_t timeoutMs);
+bool     escapeEnrollSync(const char* name, uint32_t timeoutMs, char* outJson, size_t outLen);
+int      escapeObjectsJson(char* out, size_t outLen);
+bool     escapeDeleteObject(int id);
+bool     escapeRecaptureBaseline();
+void     escapeSetRing(uint8_t pattern, uint8_t r, uint8_t g, uint8_t b);
 // camera_fsm.cpp
 void     startFsmTask();
 bool     captureSettledState();

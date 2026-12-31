@@ -12,6 +12,7 @@ logs/
 *.map
 build/
 .arduino15/
+firmware/Remote_C6/Stage4_Escape_Remote/test/host_tests
 
 # Python
 __pycache__/

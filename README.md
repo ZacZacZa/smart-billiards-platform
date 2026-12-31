@@ -223,6 +223,7 @@ Go to **Tools → Manage Libraries** and install each of these:
 | Adafruit Unified Sensor | Adafruit | Camera Box — dependency |
 | VL53L1X | Pololu | Camera Box — laser ToF sensor |
 | Adafruit NeoPixel | Adafruit | Camera Box — WS2812B LED ring |
+| ArduinoJson | Benoit Blanchon | Remote — Stage 4 escape mode (LittleFS JSON) |
 
 > Search the exact library name shown in the "Library Name" column. Each one is in the Library Manager.
 
@@ -460,7 +461,7 @@ All modes are available via the 4×3 keypad on the Remote or by tapping RFID bad
 | Mode | Activate | Description |
 |---|---|---|
 | Smart Billiards | Power on (default) | Full tracking, scoring, VAR, shot clock |
-| AI Escape Room | Press `*` then `1` | VLM riddles solved by showing objects to Camera Box |
+| AI Escape Room | Press `*` then `1` | Riddles, RFID badge hunts, digicodes, Morse, safe-cracker. Camera Box (COMPANION boot mode) recognizes objects you hold up, fully offline — **full manual: [`docs/ESCAPE_GAME.md`](docs/ESCAPE_GAME.md)** |
 | Red Light Green Light | Press `*` then `2` | Motion detection game using 160° camera + ToF + IMU |
 | Haptic Safe-Cracker | Press `*` then `3` | Co-op puzzle: tilt box + feel Morse on Remote haptic |
 | Laser Radar | Press `*` then `4` | VL53L1X modulates Remote haptic 1–15 Hz by distance |

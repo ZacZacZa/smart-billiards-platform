@@ -29,6 +29,9 @@ bool calibrateBall(char* out, size_t outLen, bool* ok);
 bool calibrateFinish(char* out, size_t outLen, bool* ok);
 bool selfTest(char* out, size_t outLen);
 
+// defined further down (escape section); used by hTelemetry
+static const char* escStatusName(uint8_t st);
+
 static const char* CT_JSON = "application/json";
 
 // ── SMALL HELPERS ─────────────────────────────────────────────────────────────
@@ -125,7 +128,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
   SharedState s;
   if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) { s = g_state; xSemaphoreGive(stateMux); }
 
-  static char json[1024];
+  static char json[3600];
   char gamePart[256];
   if (s.gameActive) {
     snprintf(gamePart, sizeof(gamePart),
@@ -133,6 +136,41 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
       s.gameId, s.p1, s.p2, (unsigned long)((millis() - s.gameStartMs) / 1000));
   } else {
     strcpy(gamePart, "null");
+  }
+  // escape block (mock parity: verify/ring/objects); verify is null when never armed
+  static char escPart[2800];
+  const char* escJudge = s.escJudge == ESC_JUDGE_OBJECT   ? "object"
+                       : s.escJudge == ESC_JUDGE_IMAGENET ? "imagenet" : "color";
+  int escN = 0;
+  if (s.escVerify == ESC_VSTATUS_NONE) {
+    escN = snprintf(escPart, sizeof(escPart), "{\"verify\":null,");
+  } else {
+    escN = snprintf(escPart, sizeof(escPart),
+      "{\"verify\":{\"status\":\"%s\",\"label\":\"%s\",\"confidence\":%.3f,"
+      "\"judge\":\"%s\",\"target\":\"%s\"},",
+      escStatusName(s.escVerify), s.escLabel, s.escConf / 255.0f, escJudge, s.escTarget);
+  }
+  const char* ringPat = "off";
+  switch (s.escRingPattern) {
+    case ESC_RING_SOLID:       ringPat = "solid"; break;
+    case ESC_RING_PULSE_WHITE: ringPat = "pulse_white"; break;
+    case ESC_RING_SPIN_CYAN:   ringPat = "spin_cyan"; break;
+    case ESC_RING_FLASH_GREEN: ringPat = "flash_green"; break;
+    case ESC_RING_FLASH_RED:   ringPat = "flash_red"; break;
+    case ESC_RING_RAINBOW:     ringPat = "rainbow"; break;
+    default: break;
+  }
+  escN += snprintf(escPart + escN, sizeof(escPart) - escN,
+    "\"ring\":{\"pattern\":\"%s\",\"rgb\":[%u,%u,%u]},",
+    ringPat, s.escRingR, s.escRingG, s.escRingB);
+  if (g_appMode == APP_COMPANION) {
+    static char objList[2200];
+    escapeObjectsJson(objList, sizeof(objList));   // {"objects":[...]}
+    // splice the objects array into the escape block
+    const char* arr = strchr(objList, ':');
+    snprintf(escPart + escN, sizeof(escPart) - escN, "\"objects\":%s}", arr ? arr + 1 : "[]");
+  } else {
+    snprintf(escPart + escN, sizeof(escPart) - escN, "\"objects\":[]}");
   }
   snprintf(json, sizeof(json),
     "{\"fw\":\"stage3-box\",\"mode\":\"%s\",\"fsm\":\"%s\",\"states_captured\":%u,"
@@ -142,6 +180,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     "\"mount_ok\":%s,"
     "\"battery\":{\"pct\":%u,\"v_mv\":%u,\"est\":true},"
     "\"place\":{\"active\":%s,\"target\":\"%s\",\"diff\":%.3f,\"locked\":%s},"
+    "\"escape\":%s,"
     "\"game\":%s}",
     appName(g_appMode), fsmName(s.fsm), s.statesCaptured, s.latestStateUrl,
     -s.tiltDeg, s.flatOk ? "true" : "false",
@@ -150,6 +189,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     s.batteryPct, 3300 + s.batteryPct * 9,
     s.placeActive ? "true" : "false", s.placeTargetUrl, s.placeDiff,
     s.placeLocked ? "true" : "false",
+    escPart,
     gamePart);
   return sendJson(req, json);
 }
@@ -159,6 +199,9 @@ static esp_err_t hFrame(httpd_req_t* req) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_send(req, "no camera", HTTPD_RESP_USE_STRLEN);
   }
+  // companion mode: the escape judge owns the sensor (RGB565 QQVGA)
+  if (g_appMode == APP_COMPANION)
+    return sendJson(req, "{\"error\":\"frame disabled in companion mode\"}", 400);
   if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) {
     g_state.camMode = CAM_STREAM;
     xSemaphoreGive(stateMux);
@@ -392,6 +435,9 @@ static esp_err_t hStream(httpd_req_t* req) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_send(req, "no camera", HTTPD_RESP_USE_STRLEN);
   }
+  // companion mode: the escape judge owns the sensor (RGB565 QQVGA)
+  if (g_appMode == APP_COMPANION)
+    return sendJson(req, "{\"error\":\"stream disabled in companion mode\"}", 400);
   httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=frame");
   httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
   cors(req);
@@ -434,6 +480,114 @@ static esp_err_t hStream(httpd_req_t* req) {
   return res;
 }
 
+// ── ESCAPE MODE (APP_COMPANION) — mirrors the mock's /escape/* endpoints ─────
+static bool escModeGuard(httpd_req_t* req) {
+  if (g_appMode == APP_COMPANION) return true;
+  sendJson(req, "{\"ok\":false,\"error\":\"escape mode not active (boot menu: COMPANION)\"}", 400);
+  return false;
+}
+
+static esp_err_t hEscEnroll(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  char body[256], name[ESC_TEXT_LEN] = "";
+  readBody(req, body, sizeof(body));
+  if (!jsonFindStr(body, "name", name, sizeof(name)) || !name[0])
+    return sendJson(req, "{\"ok\":false,\"error\":\"name required\"}", 400);
+  long tmo = 15000;
+  jsonFindInt(body, "timeout_ms", &tmo);
+  static char out[192];
+  bool ok = escapeEnrollSync(name, (uint32_t)tmo, out, sizeof(out));
+  return sendJson(req, out, ok ? 200 : 400);
+}
+
+static esp_err_t hEscObjects(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  static char out[2600];   // 24 objects x ~70 chars + headroom
+  escapeObjectsJson(out, sizeof(out));
+  return sendJson(req, out);
+}
+
+static esp_err_t hEscObjectDelete(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  const char* slash = strrchr(req->uri, '/');
+  int id = slash ? atoi(slash + 1) : -1;
+  if (id >= 0 && escapeDeleteObject(id)) return sendJson(req, "{\"ok\":true}");
+  return sendJson(req, "{\"ok\":false,\"error\":\"not found\"}", 404);
+}
+
+static esp_err_t hEscVerify(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  char body[256], judge[16] = "color", target[ESC_TEXT_LEN] = "";
+  readBody(req, body, sizeof(body));
+  jsonFindStr(body, "judge", judge, sizeof(judge));
+  jsonFindStr(body, "target", target, sizeof(target));
+  long tmo = 30000;
+  jsonFindInt(body, "timeout_ms", &tmo);
+  uint8_t j = !strcmp(judge, "object")   ? ESC_JUDGE_OBJECT
+            : !strcmp(judge, "imagenet") ? ESC_JUDGE_IMAGENET
+            :                              ESC_JUDGE_COLOR;
+  if (!escapeVerifyArm(0, j, target, (uint32_t)tmo))
+    return sendJson(req, "{\"ok\":false,\"status\":\"busy\"}", 409);
+  return sendJson(req, "{\"ok\":true,\"status\":\"pending\"}");
+}
+
+static const char* escStatusName(uint8_t st) {
+  switch (st) {
+    case ESC_VSTATUS_PENDING:  return "pending";
+    case ESC_VSTATUS_MATCH:    return "match";
+    case ESC_VSTATUS_NO_MATCH: return "no_match";
+    case ESC_VSTATUS_TIMEOUT:  return "timeout";
+    case ESC_VSTATUS_BUSY:     return "busy";
+    case ESC_VSTATUS_ERROR:    return "error";
+    default:                   return "none";
+  }
+}
+
+static esp_err_t hEscVerifyGet(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  SharedState s;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) { s = g_state; xSemaphoreGive(stateMux); }
+  else memset(&s, 0, sizeof(s));
+  const char* judge = s.escJudge == ESC_JUDGE_OBJECT   ? "object"
+                    : s.escJudge == ESC_JUDGE_IMAGENET ? "imagenet" : "color";
+  char json[256];
+  snprintf(json, sizeof(json),
+           "{\"status\":\"%s\",\"label\":\"%s\",\"confidence\":%.3f,\"judge\":\"%s\",\"target\":\"%s\"}",
+           escStatusName(s.escVerify), s.escLabel, s.escConf / 255.0f, judge, s.escTarget);
+  return sendJson(req, json);
+}
+
+static esp_err_t hEscRing(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  char body[256], pattern[16] = "off";
+  readBody(req, body, sizeof(body));
+  jsonFindStr(body, "pattern", pattern, sizeof(pattern));
+  long r = 0, g = 0, b = 0;
+  const char* p = strstr(body, "\"rgb\":[");
+  if (p) {
+    p += 7;
+    r = atol(p);
+    p = strchr(p, ','); if (p) g = atol(++p);
+    p = strchr(p, ','); if (p) b = atol(++p);
+  }
+  uint8_t pat = ESC_RING_OFF;
+  if      (!strcmp(pattern, "solid"))       pat = ESC_RING_SOLID;
+  else if (!strcmp(pattern, "pulse_white")) pat = ESC_RING_PULSE_WHITE;
+  else if (!strcmp(pattern, "spin_cyan"))   pat = ESC_RING_SPIN_CYAN;
+  else if (!strcmp(pattern, "flash_green")) pat = ESC_RING_FLASH_GREEN;
+  else if (!strcmp(pattern, "flash_red"))   pat = ESC_RING_FLASH_RED;
+  else if (!strcmp(pattern, "rainbow"))     pat = ESC_RING_RAINBOW;
+  escapeSetRing(pat, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+  pushEvent("escape_ring", pattern);
+  return sendJson(req, "{\"ok\":true}");
+}
+
+static esp_err_t hEscBaseline(httpd_req_t* req) {
+  if (!escModeGuard(req)) return ESP_OK;
+  bool ok = escapeRecaptureBaseline();
+  return sendJson(req, ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 400);
+}
+
 // ── SERVER SETUP ──────────────────────────────────────────────────────────────
 static void reg(httpd_handle_t srv, const char* uri, httpd_method_t m, esp_err_t (*h)(httpd_req_t*)) {
   httpd_uri_t u = {};
@@ -444,7 +598,7 @@ static void reg(httpd_handle_t srv, const char* uri, httpd_method_t m, esp_err_t
 void startHttpServers() {
   httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
   cfg.server_port = HTTP_PORT_API;
-  cfg.max_uri_handlers = 24;
+  cfg.max_uri_handlers = 34;
   cfg.uri_match_fn = httpd_uri_match_wildcard;
   cfg.lru_purge_enable = true;
   cfg.stack_size = 8192;
@@ -467,6 +621,14 @@ void startHttpServers() {
     reg(api, "/calibrate/ball",    HTTP_POST, hCalibBall);
     reg(api, "/calibrate/finish",  HTTP_POST, hCalibFinish);
     reg(api, "/selftest",          HTTP_GET,  hSelfTest);
+    // escape mode (companion)
+    reg(api, "/escape/enroll",     HTTP_POST,   hEscEnroll);
+    reg(api, "/escape/objects",    HTTP_GET,    hEscObjects);
+    reg(api, "/escape/objects/*",  HTTP_DELETE, hEscObjectDelete);
+    reg(api, "/escape/verify",     HTTP_POST,   hEscVerify);
+    reg(api, "/escape/verify",     HTTP_GET,    hEscVerifyGet);
+    reg(api, "/escape/ring",       HTTP_POST,   hEscRing);
+    reg(api, "/escape/baseline",   HTTP_POST,   hEscBaseline);
     reg(api, "/*",                 HTTP_GET,  hStatic);  // wildcard LAST
     Serial.printf("[OK] HTTP API on port %d\n", HTTP_PORT_API);
   }

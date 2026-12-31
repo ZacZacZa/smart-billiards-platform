@@ -23,6 +23,17 @@ Serves the exact same HTTP API the firmware will serve:
     POST /place/clear           -> {} -> leave place mode
     POST /mount/recalibrate     -> {} -> re-learn table distance reference
 
+    Escape mode (mirrors firmware /escape/* endpoints):
+    POST /escape/enroll         -> {"name"} -> enroll held-up object, returns id+hue
+    GET  /escape/objects        -> {"objects": [{id,name,hue,area}]}
+    DELETE /escape/objects/<id> -> remove enrolled object
+    POST /escape/verify         -> {"judge":"color|object|imagenet","target","timeout_ms"}
+    GET  /escape/verify         -> {"status","label","confidence","judge","target"}
+    POST /escape/ring           -> {"pattern","rgb":[r,g,b]}
+    POST /escape/baseline       -> {} -> re-capture empty-scene reference
+    POST /escape/plant_object   -> {"bgr":[b,g,r],"shape","label"} (dev: hold object up)
+    POST /escape/remove_object  -> {} (dev: take object away)
+
 Usage:
     python mock_camera_box.py                 # webcam on port 8080
     python mock_camera_box.py --synthetic     # generated pool table, no webcam
@@ -65,6 +76,38 @@ FSM_MOVING = "MOVING"
 FSM_SETTLING = "SETTLING"
 FSM_SETTLED = "SETTLED"
 
+# ── Escape mode recognition tunables ─────────────────────────────────────────
+# KEEP IN SYNC with firmware recognize.cpp — same math, same constants, so
+# thresholds tuned here mean the same thing on hardware. All vision math runs
+# on a 160x120 frame (QQVGA), same as the box.
+ESCAPE = {
+    "diff_thresh": 25,       # gray absdiff per-pixel threshold vs baseline
+    "min_blob_area": 250,    # px at 160x120 — smaller blobs are noise
+    "hist_bins": 18,         # hue bins of 10 (OpenCV hue scale 0-179)
+    "sat_min": 40,           # ignore near-gray pixels in the hue histogram
+    "val_min": 40,           # ignore near-black pixels in the hue histogram
+    "hist_weight": 0.6,      # color vs shape weight in the combined score
+    "hu_weight": 0.4,
+    "hu_ref": 1.0,           # Hu distance normalization reference
+    "match_min_conf": 0.62,  # below this, identify returns None ("unknown")
+}
+
+# Color judge table, OpenCV hue scale 0-179 (mirrors ESC_COLOR_TABLE in firmware)
+ESC_COLOR_RANGES = {
+    "red":    [(0, 10), (170, 179)],
+    "orange": [(11, 22)],
+    "yellow": [(23, 35)],
+    "green":  [(36, 85)],
+    "blue":   [(86, 130)],
+    "purple": [(131, 165)],
+}
+
+ESCAPE_DB_DIR = os.path.join(DATA_DIR, "escape")
+ESCAPE_DB_PATH = os.path.join(ESCAPE_DB_DIR, "objects.jsonl")
+
+# Judge types / verify status strings mirror escape_protocol.h
+ESC_JUDGE_COLOR, ESC_JUDGE_OBJECT, ESC_JUDGE_IMAGENET = "color", "object", "imagenet"
+
 
 # ── Synthetic pool-table scene (no webcam needed) ────────────────────────────
 class SyntheticScene:
@@ -88,6 +131,16 @@ class SyntheticScene:
         self.last_move = time.time()
         self.last_hand = time.time()
         self.hand_until = 0
+        # escape dev helper: a fake object "held in front of the camera"
+        self.planted = None  # {"bgr": (b,g,r), "shape": "circle"|"square"|"triangle"}
+
+    def render_baseline(self):
+        """Frame with no planted object and no hand — the empty-scene reference."""
+        planted, hand = self.planted, self.hand_until
+        self.planted, self.hand_until = None, 0
+        img = self.frame()
+        self.planted, self.hand_until = planted, hand
+        return img
 
     def step(self):
         now = time.time()
@@ -98,7 +151,9 @@ class SyntheticScene:
             b[1] = int(np.clip(b[1] + self.rng.randint(-80, 80), 60, self.H - 60))
             self.last_move = now
         # fake hand over the table every ~25 s for 3 s
-        if now - self.last_hand > 25:
+        # (suppressed while an escape object is planted: the hand blob is a
+        # billiards-mode obstruction and would win "largest blob" vs the plant)
+        if not self.planted and now - self.last_hand > 25:
             self.hand_until = now + 3
             self.last_hand = now
 
@@ -113,10 +168,126 @@ class SyntheticScene:
         for x, y, r, c in self.balls:
             cv2.circle(img, (x, y), r, c, -1)
             cv2.circle(img, (x - 4, y - 4), 3, (255, 255, 255), -1)  # highlight
+        if self.planted:                            # fake held-up object, center frame
+            cx, cy = self.W // 2, self.H // 2
+            bgr = tuple(int(v) for v in self.planted["bgr"])
+            shape = self.planted["shape"]
+            if shape == "square":
+                cv2.rectangle(img, (cx - 80, cy - 80), (cx + 80, cy + 80), bgr, -1)
+            elif shape == "triangle":
+                pts = np.array([(cx, cy - 90), (cx - 85, cy + 70), (cx + 85, cy + 70)], np.int32)
+                cv2.fillPoly(img, [pts], bgr)
+            else:
+                cv2.circle(img, (cx, cy), 85, bgr, -1)
+            cv2.circle(img, (cx - 25, cy - 25), 10, (255, 255, 255), -1)  # highlight
         if time.time() < self.hand_until:           # hand blob = obstruction
             cv2.ellipse(img, (self.W // 2, self.H // 3), (150, 90), 20, 0, 360, (60, 60, 70), -1)
         noise = np.random.randint(-4, 5, img.shape, np.int16)
         return np.clip(img.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+
+
+# ── Escape recognition engine ────────────────────────────────────────────────
+# Same algorithm as firmware/CameraBox_S3/Stage3_CameraServer/recognize.cpp:
+# baseline diff -> largest blob -> 18-bin hue histogram + 7 Hu moments ->
+# nearest-enrolled-object by combined color/shape distance.
+
+def esc_gray(frame_bgr):
+    return cv2.resize(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY), (160, 120))
+
+
+def esc_extract_signature(frame_bgr, baseline_gray):
+    """Returns (signature, blob_mask) or (None, None) if no object blob found."""
+    gray = esc_gray(frame_bgr)
+    diff = cv2.absdiff(gray, baseline_gray)
+    _, mask = cv2.threshold(diff, ESCAPE["diff_thresh"], 255, cv2.THRESH_BINARY)
+    n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    best, best_area = -1, 0
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] > best_area:
+            best, best_area = i, int(stats[i, cv2.CC_STAT_AREA])
+    if best < 0 or best_area < ESCAPE["min_blob_area"]:
+        return None, None
+    blob = np.uint8(labels == best) * 255
+
+    # Fill interior holes (classic flood-from-border). Moving background objects
+    # can punch holes in the diff mask; Hu moments must describe the outer
+    # silhouette, not the holes. Firmware recognize.cpp mirrors this with a
+    # border-BFS on the inverse mask.
+    h, w = blob.shape
+    ff = blob.copy()
+    ffmask = np.zeros((h + 2, w + 2), np.uint8)
+    cv2.floodFill(ff, ffmask, (0, 0), 255)
+    blob = blob | cv2.bitwise_not(ff)
+
+    # hue histogram over saturated/bright blob pixels (OpenCV hue 0-179)
+    hsv = cv2.cvtColor(cv2.resize(frame_bgr, (160, 120)), cv2.COLOR_BGR2HSV)
+    sel = (blob > 0) & (hsv[:, :, 1] >= ESCAPE["sat_min"]) & (hsv[:, :, 2] >= ESCAPE["val_min"])
+    hues = hsv[:, :, 0][sel]
+    hist = np.zeros(ESCAPE["hist_bins"], np.float64)
+    if hues.size >= 20:
+        hist = np.bincount(np.minimum(hues // 10, ESCAPE["hist_bins"] - 1),
+                           minlength=ESCAPE["hist_bins"]).astype(np.float64)
+        hist /= hist.sum()
+    dom_hue = int(np.argmax(hist) * 10 + 5) if hist.sum() > 0 else -1
+
+    # Hu moments of the blob shape
+    m = cv2.moments(blob, binaryImage=True)
+    hu = cv2.HuMoments(m).flatten().tolist()
+    x, y, w, h = (int(v) for v in stats[best][:4])
+    aspect = w / float(h)
+    extent = best_area / float(w * h)
+
+    return {"hist": hist.tolist(), "hu": hu, "aspect": aspect,
+            "extent": extent, "area": best_area, "hue": dom_hue}, blob
+
+
+def esc_hu_vec(hu):
+    """Log transform, same formula as firmware huVec()."""
+    out = []
+    for h in hu:
+        out.append(math.copysign(math.log10(abs(h)), h) if h != 0 else 0.0)
+    return out
+
+
+def esc_hist_corr(a, b):
+    """Pearson correlation, identical to cv2.compareHist(HISTCMP_CORREL)."""
+    a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+    a, b = a - a.mean(), b - b.mean()
+    denom = math.sqrt(float((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / denom) if denom > 0 else 0.0
+
+
+def esc_score(sig_a, sig_b):
+    """Combined color+shape distance → confidence 0..1 (higher = more alike)."""
+    hist_dist = 1.0 - esc_hist_corr(sig_a["hist"], sig_b["hist"])
+    va, vb = esc_hu_vec(sig_a["hu"]), esc_hu_vec(sig_b["hu"])
+    hu_dist = sum(abs(x - y) for x, y in zip(va, vb)) / 7.0
+    score = ESCAPE["hist_weight"] * hist_dist + \
+        ESCAPE["hu_weight"] * min(hu_dist / ESCAPE["hu_ref"], 1.0)
+    return max(0.0, 1.0 - score)
+
+
+def esc_identify(sig, objects):
+    """Nearest enrolled object. Returns (obj|None, confidence)."""
+    best, best_conf = None, 0.0
+    for obj in objects:
+        conf = esc_score(sig, obj)
+        if conf > best_conf:
+            best, best_conf = obj, conf
+    if best is None or best_conf < ESCAPE["match_min_conf"]:
+        return None, best_conf
+    return best, best_conf
+
+
+def esc_judge_color(sig):
+    """Dominant-hue → color name (mirrors firmware escJudgeColor())."""
+    if sig is None or sig["hue"] < 0:
+        return "unknown"
+    h = sig["hue"]
+    for name, ranges in ESC_COLOR_RANGES.items():
+        if any(lo <= h <= hi for lo, hi in ranges):
+            return name
+    return "unknown"
 
 
 # ── Shared state ──────────────────────────────────────────────────────────────
@@ -142,6 +313,16 @@ class BoxState:
 
         self.place = {"active": False, "target": None, "target_gray": None, "diff": 0.0, "locked": False}
         self.events = []               # simulated remote keypresses etc.
+
+        # escape mode state (mirrors firmware escape.cpp)
+        self.escape = {
+            "baseline_gray": None,      # 160x120 empty-scene reference
+            "objects": [],              # enrolled: {id,name,hist,hu,aspect,extent,area,hue}
+            "next_id": 1,
+            "verify": None,             # {"judge","target","deadline","status","label","confidence"}
+            "ring": {"pattern": "off", "rgb": [0, 0, 0]},
+        }
+        self.load_escape_db()
         self.battery_pct = 100.0
         self.t0 = time.time()
         self.table_dist_mm = 815       # learned reference
@@ -170,6 +351,7 @@ class BoxState:
                     with self.lock:
                         self.latest_jpeg = jpg.tobytes()
                 self.update_place(gray)
+            self.tick_escape()
             # fake battery drain ~1 %/min
             self.battery_pct = max(5, 100 - (time.time() - self.t0) / 60.0)
             time.sleep(max(0, period - (time.time() - t_start)))
@@ -251,6 +433,110 @@ class BoxState:
             self.push_event({"type": "place_locked", "target": p["target"]})
             print("[mock] PLACE LOCKED (chime + green ring on hardware)")
 
+    # ---- escape mode ----
+    def load_escape_db(self):
+        if not os.path.isfile(ESCAPE_DB_PATH):
+            return
+        with open(ESCAPE_DB_PATH) as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                self.escape["objects"].append(obj)
+                self.escape["next_id"] = max(self.escape["next_id"], obj["id"] + 1)
+        if self.escape["objects"]:
+            print(f"[mock] escape DB: {len(self.escape['objects'])} objects loaded")
+
+    def save_escape_db(self):
+        os.makedirs(ESCAPE_DB_DIR, exist_ok=True)
+        with open(ESCAPE_DB_PATH, "w") as f:
+            for obj in self.escape["objects"]:
+                f.write(json.dumps(obj) + "\n")
+
+    def escape_baseline_gray(self):
+        """160x120 empty-scene reference; captured lazily, refreshable."""
+        if self.escape["baseline_gray"] is None:
+            if self.synthetic:
+                frame = self.scene.render_baseline()
+            else:
+                frame = self.grab_frame()
+            if frame is not None:
+                self.escape["baseline_gray"] = esc_gray(frame)
+        return self.escape["baseline_gray"]
+
+    def escape_frame(self):
+        """Current frame for judging (webcam: live; synthetic: scripted scene)."""
+        return self.grab_frame()
+
+    def tick_escape(self):
+        """Runs from the 5 fps loop: drives the pending-verify FSM."""
+        with self.lock:
+            v = self.escape["verify"]
+        if not v or v["status"] != "pending":
+            return
+        planted = self.synthetic and self.scene.planted is not None
+        if planted:
+            self.escape_run_judge()
+        elif time.time() > v["deadline"]:
+            with self.lock:
+                v.update({"status": "timeout", "label": "", "confidence": 0})
+            self.push_event({"type": "escape_verify", "detail": "timeout"})
+            print("[mock] escape verify: TIMEOUT (nothing shown)")
+
+    def escape_run_judge(self):
+        base = self.escape_baseline_gray()
+        frame = self.escape_frame()
+        if base is None or frame is None:
+            with self.lock:
+                self.escape["verify"].update({"status": "error", "label": "no frame", "confidence": 0})
+            return
+        sig, _ = esc_extract_signature(frame, base)
+        with self.lock:
+            v = self.escape["verify"]
+            if v is None:
+                return
+            judge, target = v["judge"], v["target"]
+        if judge == ESC_JUDGE_OBJECT:
+            obj, conf = esc_identify(sig, self.escape["objects"]) if sig else (None, 0.0)
+            label = obj["name"] if obj else ""
+            status = "match" if (obj and obj["name"] == target) else "no_match"
+        elif judge == ESC_JUDGE_IMAGENET:
+            # dev stub: the planted object's declared label is the "imagenet" read
+            planted = self.scene.planted if self.synthetic else None
+            label = planted.get("label", "") if planted else ""
+            conf = 0.75 if label else 0.0
+            status = "match" if (label and label == target) else "no_match"
+            print("[mock] escape imagenet judge: STUB (planted label)")
+        else:  # color
+            label = esc_judge_color(sig)
+            conf = 0.9 if label != "unknown" else 0.0
+            status = "match" if label == target else "no_match"
+        if sig is None and judge != ESC_JUDGE_IMAGENET:
+            status, label, conf = "no_match", "", 0.0
+        with self.lock:
+            v.update({"status": status, "label": label, "confidence": round(conf, 3)})
+        self.push_event({"type": "escape_verify",
+                         "detail": f"{status}:{label or 'nothing'} (want {target})"})
+        print(f"[mock] escape verify: {status} label={label!r} want={target!r} conf={conf:.2f}")
+
+    def escape_enroll(self, name):
+        base = self.escape_baseline_gray()
+        frame = self.escape_frame()
+        if base is None or frame is None:
+            return None, "no frame"
+        sig, _ = esc_extract_signature(frame, base)
+        if sig is None:
+            return None, "no object in range"
+        obj = {"id": self.escape["next_id"], "name": name, **sig}
+        with self.lock:
+            self.escape["objects"].append(obj)
+            self.escape["next_id"] += 1
+        self.save_escape_db()
+        self.push_event({"type": "escape_enroll", "detail": f"{obj['id']}:{name}"})
+        print(f"[mock] escape enrolled #{obj['id']} {name!r} hue={sig['hue']} area={sig['area']}")
+        return obj, None
+
     # ---- helpers ----
     def push_event(self, ev):
         with self.lock:
@@ -263,12 +549,22 @@ class BoxState:
             fsm = self.fsm
             counter = self.state_counter
         obstructed = fsm == FSM_OBSTRUCTED
-        dist = 400 if obstructed else self.table_dist_mm + random.randint(-4, 4)
+        planted = self.synthetic and self.scene.planted is not None
+        if planted:
+            dist = 300  # fake held-up object inside the 200-400 mm ToF trigger
+        else:
+            dist = 400 if obstructed else self.table_dist_mm + random.randint(-4, 4)
         pitch = -89.5 + random.uniform(-0.4, 0.4)
         roll = random.uniform(-0.4, 0.4)
         flat_ok = abs(pitch + 90) < 10 and abs(roll) < 10
+        with self.lock:
+            esc_verify = dict(self.escape["verify"]) if self.escape["verify"] else None
+            esc_ring = dict(self.escape["ring"])
+            esc_objects = [{"id": o["id"], "name": o["name"], "hue": o["hue"], "area": o["area"]}
+                           for o in self.escape["objects"]]
         tel = {
             "fw": "stage3-mock",
+            "mode": "billiards",  # boot menu selection (mock always runs billiards)
             "fsm": fsm,
             "states_captured": counter,
             "latest_state": self.latest_state_url,
@@ -278,6 +574,7 @@ class BoxState:
             "mount_ok": flat_ok and 300 <= self.table_dist_mm <= 2500,
             "battery": {"pct": round(self.battery_pct, 1), "v_mv": int(3300 + self.battery_pct * 9)},
             "place": place,
+            "escape": {"verify": esc_verify, "ring": esc_ring, "objects": esc_objects},
             "game": None,
         }
         if g:
@@ -354,6 +651,18 @@ class Handler(BaseHTTPRequestHandler):
             with BOX.lock:
                 ev, BOX.events = BOX.events, []
             return self._json({"events": ev})
+        if path == "/escape/objects":
+            with BOX.lock:
+                objs = [{"id": o["id"], "name": o["name"], "hue": o["hue"], "area": o["area"]}
+                        for o in BOX.escape["objects"]]
+            return self._json({"objects": objs})
+        if path == "/escape/verify":
+            with BOX.lock:
+                v = dict(BOX.escape["verify"]) if BOX.escape["verify"] else None
+            if not v:
+                return self._json({"status": "none"})
+            return self._json({k: v.get(k) for k in
+                               ("status", "label", "confidence", "judge", "target")})
         if path == "/selftest":
             with BOX.lock:
                 have_frame = BOX.latest_jpeg is not None
@@ -519,6 +828,74 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[mock] recalibrated table_dist_mm={BOX.table_dist_mm}")
             return self._json({"ok": True, "table_dist_mm": BOX.table_dist_mm})
 
+        # ── escape mode (mirrors firmware http_api.cpp /escape/* endpoints) ──
+        if u.path == "/escape/enroll":
+            name = str(body.get("name", "")).strip()
+            if not name:
+                return self._json({"ok": False, "error": "name required"}, 400)
+            if len(BOX.escape["objects"]) >= 24:
+                return self._json({"ok": False, "status": "full",
+                                   "error": "object DB full (24)"}, 400)
+            obj, err = BOX.escape_enroll(name[:23])
+            if obj is None:
+                return self._json({"ok": False, "status": "no_object", "error": err}, 400)
+            return self._json({"ok": True, "status": "ok", "id": obj["id"],
+                               "name": obj["name"], "hue": obj["hue"], "area": obj["area"]})
+
+        if u.path == "/escape/verify":
+            judge = body.get("judge", ESC_JUDGE_COLOR)
+            if judge not in (ESC_JUDGE_COLOR, ESC_JUDGE_OBJECT, ESC_JUDGE_IMAGENET):
+                return self._json({"ok": False, "error": "bad judge type"}, 400)
+            target = str(body.get("target", ""))[:23]
+            timeout_ms = int(body.get("timeout_ms", 30000))
+            with BOX.lock:
+                if BOX.escape["verify"] and BOX.escape["verify"]["status"] == "pending":
+                    return self._json({"ok": False, "status": "busy"}, 409)
+                BOX.escape["verify"] = {
+                    "judge": judge, "target": target,
+                    "deadline": time.time() + timeout_ms / 1000.0,
+                    "status": "pending", "label": "", "confidence": 0,
+                }
+            print(f"[mock] escape verify started: {judge}={target!r}")
+            return self._json({"ok": True, "status": "pending"})
+
+        if u.path == "/escape/ring":
+            pattern = str(body.get("pattern", "off"))
+            rgb = body.get("rgb", [0, 0, 0])
+            with BOX.lock:
+                BOX.escape["ring"] = {"pattern": pattern, "rgb": [int(c) for c in rgb[:3]]}
+            BOX.push_event({"type": "escape_ring", "detail": f"{pattern} {rgb}"})
+            print(f"[mock] escape ring: {pattern} {rgb}")
+            return self._json({"ok": True})
+
+        if u.path == "/escape/baseline":
+            with BOX.lock:
+                BOX.escape["baseline_gray"] = None
+            ok = BOX.escape_baseline_gray() is not None
+            print(f"[mock] escape baseline recaptured: {ok}")
+            return self._json({"ok": ok})
+
+        if u.path == "/escape/plant_object":  # dev helper: hold an object up
+            bgr = body.get("bgr", [200, 200, 200])
+            shape = str(body.get("shape", "circle"))
+            label = str(body.get("label", ""))
+            if not BOX.synthetic:
+                print("[mock] plant_object: webcam mode — point a real object at the lens")
+                return self._json({"ok": True, "note": "webcam mode, judging real frame"})
+            with BOX.lock:
+                BOX.scene.planted = {"bgr": [int(c) for c in bgr[:3]],
+                                     "shape": shape, "label": label}
+                BOX.scene.hand_until = 0  # clear any active hand blob
+            print(f"[mock] planted object: {shape} bgr={bgr} label={label!r}")
+            return self._json({"ok": True})
+
+        if u.path == "/escape/remove_object":
+            if BOX.synthetic:
+                with BOX.lock:
+                    BOX.scene.planted = None
+            print("[mock] planted object removed")
+            return self._json({"ok": True})
+
         if u.path == "/calibrate/start":
             with BOX.lock:
                 BOX.calib = {"baseline_gray": None, "balls": [], "cloth": None}
@@ -599,6 +976,25 @@ class Handler(BaseHTTPRequestHandler):
                                            "exposure_locked": True, "aec_value": 300},
                                "saved": "mockdata/calib.json"})
 
+        return self._send(404, b"unknown endpoint")
+
+    # -- DELETE --
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        if u.path.startswith("/escape/objects/"):
+            try:
+                oid = int(u.path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._json({"ok": False, "error": "bad id"}, 400)
+            with BOX.lock:
+                before = len(BOX.escape["objects"])
+                BOX.escape["objects"] = [o for o in BOX.escape["objects"] if o["id"] != oid]
+                removed = len(BOX.escape["objects"]) < before
+            if removed:
+                BOX.save_escape_db()
+                print(f"[mock] escape object #{oid} deleted")
+                return self._json({"ok": True})
+            return self._json({"ok": False, "error": "not found"}, 404)
         return self._send(404, b"unknown endpoint")
 
 

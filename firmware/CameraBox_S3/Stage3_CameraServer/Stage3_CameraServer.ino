@@ -4,6 +4,8 @@
  * Turns the Camera Box into an autonomous pool-table state recorder:
  *   - Boot mode menu on the side button (short press = switch BILLIARD /
  *     COMPANION, long press = validate; hold 3 s later = back to the menu)
+ *   - COMPANION = Escape Game box: object enrollment + camera judging
+ *     (escape.cpp/recognize.cpp), ESP-NOW EscapePackets, /escape/* API
  *   - Hosts WiFi SoftAP "SmartBilliards-CAM" (192.168.4.1)
  *   - Serves the companion web app from SD /www on port 80 + MJPEG on port 81
  *   - Runs the capture FSM on Core 1: VL53L1X obstruction + MPU6050 mount check
@@ -326,8 +328,17 @@ void setup() {
   Serial.printf("[OK] app mode: %s\n", appName(mode));
 
   if (mode == APP_COMPANION) {
-    // Escape Game companion firmware is a later stage — idle stub from here on.
-    runCompanionIdle();   // never returns; long press reboots back to the menu
+    // Escape Game companion box: WiFi AP + /escape/* API + ESP-NOW escape
+    // packets + recognition engine. No billiards capture FSM in this mode.
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
+    Serial.printf("[OK] AP %s  ip=%s (companion)\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+    initEspNow();
+    startHttpServers();
+    escapeInit();
+    if (ampOk) { playToneHz(659.3f, 80); delay(30); playToneHz(987.8f, 130); }
+    strncpy(statusLine, "companion ready", sizeof(statusLine));
+    return;
   }
 
   WiFi.mode(WIFI_AP);
@@ -344,6 +355,62 @@ void setup() {
                 oledOk, mpuOk, tofOk, sdOk, camOk, ampOk);
 }
 
+// ── COMPANION MODE LOOP (escape game box) ─────────────────────────────────────
+void drawCompanionHud() {
+  if (!oledOk) return;
+  SharedState s;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(10)) == pdTRUE) { s = g_state; xSemaphoreGive(stateMux); }
+  else return;
+  if (xSemaphoreTake(wireMux, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_7x14B_tr);
+  u8g2.drawStr(13, 13, "COMPANION MODE");
+  u8g2.drawHLine(0, 17, 128);
+  u8g2.setFont(u8g2_font_6x10_tf);
+  char line[40];
+  snprintf(line, sizeof(line), "objects: %u  bat %u%%", s.escObjectCount, s.batteryPct);
+  u8g2.drawStr(0, 31, line);
+  const char* st = "idle";
+  switch (s.escVerify) {
+    case ESC_VSTATUS_PENDING:  st = "VERIFYING..."; break;
+    case ESC_VSTATUS_MATCH:    st = "MATCH!"; break;
+    case ESC_VSTATUS_NO_MATCH: st = "NO MATCH"; break;
+    case ESC_VSTATUS_TIMEOUT:  st = "timeout"; break;
+    case ESC_VSTATUS_BUSY:     st = "busy"; break;
+    case ESC_VSTATUS_ERROR:    st = "error"; break;
+    default: break;
+  }
+  snprintf(line, sizeof(line), "judge: %s", st);
+  u8g2.drawStr(0, 44, line);
+  if (s.escLabel[0]) {
+    snprintf(line, sizeof(line), "saw: %s (%u%%)", s.escLabel, (s.escConf * 100) / 255);
+    u8g2.drawStr(0, 57, line);
+  } else {
+    u8g2.drawStr(0, 57, "hold 3s = mode menu");
+  }
+  u8g2.sendBuffer();
+  xSemaphoreGive(wireMux);
+}
+
+void companionLoop() {
+  // battery estimate (same as billiards loop)
+  uint32_t upMin = (millis() - bootMs) / 60000;
+  uint8_t pct = upMin >= 570 ? 5 : 100 - (upMin * 95) / 570;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(5)) == pdTRUE) {
+    g_state.batteryPct = pct;
+    xSemaphoreGive(stateMux);
+  }
+
+  escapeTick();    // ring render, ESP-NOW queue, verify/enroll FSM, heartbeat
+
+  static uint32_t lastHud = 0;
+  if (millis() - lastHud > 500) {
+    lastHud = millis();
+    drawCompanionHud();
+  }
+  delay(40);       // fast tick so ring animations stay smooth
+}
+
 void loop() {
   // hold the side button ~3 s → reboot back to the boot mode menu
   static uint32_t btnHoldSince = 0;
@@ -357,6 +424,11 @@ void loop() {
     }
   } else {
     btnHoldSince = 0;
+  }
+
+  if (g_appMode == APP_COMPANION) {
+    companionLoop();
+    return;
   }
 
   // battery estimate: 100% → 5% over ~9.5 h of uptime (no free ADC pin; see manual)

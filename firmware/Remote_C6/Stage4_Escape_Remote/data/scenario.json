@@ -1,0 +1,23 @@
+{
+  "name": "Demo Escape",
+  "stages": [
+    {"type": "riddle", "judge": "color", "target": "red",
+     "text": "I am the color of alarm and ripe fruit. Show me something RED.",
+     "hint": "Walk the room. Apples, books, a shirt..."},
+    {"type": "riddle", "judge": "object", "target": "red_disc",
+     "text": "Round and red like a tiny sun. Show it to the watching eye.",
+     "hint": "It rolls off tables."},
+    {"type": "riddle", "judge": "object", "target": "blue_block",
+     "text": "Four corners, cold and blue. The eye wants the block.",
+     "hint": "Not the disc. The other one."},
+    {"type": "badge_sequence", "badges": ["Clue_01", "Clue_02", "Clue_03"],
+     "text": "Three badges hide in the room. Scan them in order: 1, 2, 3.",
+     "hint": "Start where you started."},
+    {"type": "digicode", "target": "4815",
+     "text": "The three clues spoke of digits. Enter the 4-digit code, then #.",
+     "hint": "First digit is even."},
+    {"type": "morse_input", "target": "SOS",
+     "text": "Signal for help on the side button. Three short, three long, three short.",
+     "hint": "dot dot dot, dash dash dash, dot dot dot"}
+  ]
+}
