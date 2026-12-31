@@ -1,5 +1,9 @@
 # AI Escape Room — Game Mode Manual
 
+This file is the source of truth. The Google Doc copy is at
+https://docs.google.com/document/d/1-QA-xNchwmtadU7l7tUHcoYzuIufeao8hpKXheV_DrI/edit
+(after edits, republish with `--update 1-QA-xNchwmtadU7l7tUHcoYzuIufeao8hpKXheV_DrI` and re-run `python3 scripts/apply_manual_branding.py 1-QA-xNchwmtadU7l7tUHcoYzuIufeao8hpKXheV_DrI` — publishing wipes the branding).
+
 The AI Escape Room turns the Smart Billiards hardware into a self-contained escape game: the Remote (ESP32-C6) is the game engine the players hold, and the Camera Box (ESP32-S3) is the "eye" that judges objects, lights up, and talks. Everything runs offline: no internet, no laptop, no external AI service.
 
 | Unit | Role in escape mode |
