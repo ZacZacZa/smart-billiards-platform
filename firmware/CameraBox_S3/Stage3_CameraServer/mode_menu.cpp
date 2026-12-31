@@ -8,6 +8,8 @@
  * Button semantics on the menu:
  *   short press  (< 0.5 s)  → switch between the two modes
  *   long press   (≥ 0.7 s)  → validate the highlighted mode (chime + green flash)
+ *   no press for 45 s       → auto-boot the highlighted mode (bench safety:
+ *                             a bare board with no button wired never hangs)
  *
  * The LED ring previews the highlighted mode (green = billiard, blue =
  * companion) so the menu is usable even if the OLED is not attached.
@@ -23,8 +25,9 @@
 extern U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2;   // defined in .ino
 extern Adafruit_NeoPixel strip;                   // defined in .ino
 
-static const uint16_t LONGPRESS_MS = 700;
-static const uint8_t  DEBOUNCE_MS  = 25;
+static const uint16_t LONGPRESS_MS     = 700;
+static const uint8_t  DEBOUNCE_MS      = 25;
+static const uint32_t MENU_TIMEOUT_MS  = 45000;  // no press at all → auto-boot
 
 static const char* const MODE_LABELS[2] = { "BILLIARD", "COMPANION" };
 static const char* const MODE_SUB[2]    = { "pool table recorder", "escape game box" };
@@ -76,17 +79,21 @@ static void drawMenu(AppMode sel) {
   xSemaphoreGive(wireMux);
 }
 
-// ── BUTTON: returns true on long press (validate), false on short (switch) ───
-static bool waitForPress() {
-  while (!btnDown()) delay(10);          // wait for press
+// ── BUTTON EVENTS ─────────────────────────────────────────────────────────────
+enum PressEvt : uint8_t { PRESS_SHORT, PRESS_LONG, PRESS_TIMEOUT };
+static PressEvt waitForPress(uint32_t sinceMs) {
+  while (!btnDown()) {
+    if (millis() - sinceMs >= MENU_TIMEOUT_MS) return PRESS_TIMEOUT;
+    delay(10);
+  }
   delay(DEBOUNCE_MS);
   uint32_t t0 = millis();
   while (btnDown()) {
-    if (millis() - t0 >= LONGPRESS_MS) return true;   // fires while still held
+    if (millis() - t0 >= LONGPRESS_MS) return PRESS_LONG;   // fires while held
     delay(10);
   }
   delay(DEBOUNCE_MS);                    // released quickly → short press
-  return false;
+  return PRESS_SHORT;
 }
 
 static void waitRelease() {
@@ -98,8 +105,10 @@ static void waitRelease() {
 AppMode runModeMenu() {
   AppMode sel = APP_BILLIARDS;
   drawMenu(sel);
+  uint32_t menuStart = millis();
   for (;;) {
-    if (waitForPress()) {
+    PressEvt ev = waitForPress(menuStart);
+    if (ev == PRESS_LONG) {
       waitRelease();
       // validate feedback: green flash + confirmation chime
       strip.fill(strip.Color(0, SAFE_LED_BRI, 0));
@@ -108,9 +117,18 @@ AppMode runModeMenu() {
       Serial.printf("[MENU] validated: %s\n", MODE_LABELS[sel]);
       return sel;
     }
+    if (ev == PRESS_TIMEOUT) {
+      // No press within 45 s (e.g. bare board on the bench, no button wired
+      // yet, or nobody watching): boot the highlighted mode anyway so the
+      // box never hangs at the menu.
+      Serial.printf("[MENU] timeout, no button press → auto-boot %s\n",
+                    MODE_LABELS[sel]);
+      return sel;
+    }
     sel = (sel == APP_BILLIARDS) ? APP_COMPANION : APP_BILLIARDS;
     if (ampOk) playToneHz(660.0f, 40);   // tick
     drawMenu(sel);
+    menuStart = millis();                // user is present: restart the window
   }
 }
 

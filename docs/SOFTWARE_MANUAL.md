@@ -8,23 +8,77 @@ Companion software for the Camera Box (XIAO ESP32-S3 Sense): autonomous table-st
 - The **web app** (phone browser) is the companion: live view, shot-by-shot history, Place mode (ghost overlay to rebuild a saved layout), score/timer control, and settings.
 - The **OLED** on the box always shows match timer, score, battery %, and status. The **speaker** chimes on captures and Place lock-in.
 
-## 2. One-time setup
+## 2. One-time setup (complete beginner walkthrough)
 
-### 2.1 Flash the Camera Box firmware
+Everything below is installed **on your Mac only**. The phone needs **nothing installed** — the app is a web page the box serves itself. Budget about 45 minutes the first time; after that, re-flashing takes 2 minutes.
 
-1. Install Arduino IDE 2.x and the esp32 board package (v3.0.4+), plus libraries: `U8g2`, `Adafruit MPU6050`, `Adafruit Unified Sensor`, `VL53L1X` (Pololu), `Adafruit NeoPixel`. (Same list as README section 6.)
-2. Open `firmware/CameraBox_S3/Stage3_CameraServer/Stage3_CameraServer.ino`.
-3. Board settings: `XIAO_ESP32S3`, PSRAM `OPI PSRAM`, Flash `8MB`, USB CDC On Boot `Enabled`.
-4. Upload. First compile takes a few minutes.
+> All steps use the repository folder `smart-billiards` you already have on the Mac (the same one as this manual). If you ever need it fresh: clone `ZacZacZa/smart-billiards-platform` from GitHub.
 
-### 2.2 Prepare the SD card (FAT32)
+### 2.1 Install Arduino IDE (the tool that puts software on the box)
 
-Build the app bundle and copy it onto the card:
+1. Go to **arduino.cc/en/software** and download **Arduino IDE 2.x** for macOS.
+2. Open the downloaded file and drag **Arduino IDE** into **Applications**.
+3. Launch it from Applications. First launch takes ~30 s. If macOS asks "are you sure", choose **Open** (normal for apps downloaded from the web).
 
-```bash
-python deploy/build_site.py
-# then copy the CONTENTS of www_sd/ into the SD card's /www folder
-```
+### 2.2 Add ESP32 board support (one-time, ~5 min)
+
+The IDE doesn't know the XIAO board by default. Give it the ESP32 add-on:
+
+1. In the menu bar: **Arduino IDE → Settings…** (older versions: **File → Preferences**).
+2. Find the box **"Additional boards manager URLs"** and paste this exact line:
+   `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
+3. Click **OK**.
+4. Click the **board-shaped icon** on the left toolbar (Boards Manager). In the search field type `esp32`.
+5. Click **INSTALL** on **"esp32 by Espressif Systems"**. This takes several minutes and downloads a lot — let it finish (progress bar bottom-right).
+
+### 2.3 Install the 4 libraries (~5 min)
+
+1. Click the **books icon** on the left toolbar (Library Manager). You will search-and-install 4 things, one at a time.
+2. For each row in this table: type the name in the search field, click **INSTALL** on the matching row, and **if a popup asks about missing dependencies, click "INSTALL ALL"**:
+
+| Search for | Install the one by | Popup about dependencies? |
+|---|---|---|
+| `U8g2` | oliver | no |
+| `Adafruit MPU6050` | Adafruit | yes → Install All |
+| `Adafruit NeoPixel` | Adafruit | maybe → Install All |
+| `VL53L1X` | Pololu | no |
+
+### 2.4 Open the box software and pick the right board (~2 min)
+
+1. In Arduino IDE: **File → Open…** and navigate to the repo on your Mac:
+   `smart-billiards/firmware/CameraBox_S3/Stage3_CameraServer/Stage3_CameraServer.ino` → **Open**.
+   The other files (mode_menu, camera_fsm, escape, …) load automatically as tabs. Don't touch them.
+2. In the **Tools** menu, set these four things exactly (each opens a submenu):
+   - **Board: "XIAO_ESP32S3"** (Tools → Board → esp32 → XIAO_ESP32S3)
+   - **PSRAM: "OPI PSRAM"**
+   - **Flash Size: "8MB"**
+   - **USB CDC On Boot: "Enabled"**
+
+### 2.5 Plug in the box and upload (~5 min)
+
+> Works on the bare XIAO board too (nothing soldered yet): you just won't see the OLED screen or hear sounds — see the Serial Monitor note below.
+
+1. Connect the Camera Box to the Mac with a **USB-C data cable**. Many cheap USB-C cables are charge-only and will not work; if nothing happens in step 2, swap cables first.
+2. **Tools → Port** → select the port that just appeared (its name contains `XIAO` or `USB`).
+3. If **no port appears at all**: press the tiny **RESET** button on the XIAO **twice, quickly** (this enters bootloader mode), then check **Tools → Port** again.
+4. Click the **→ (Upload)** arrow button. The first compile takes several minutes — this is normal, later uploads are fast.
+5. Done = the message **"Done uploading"** at the bottom. The box restarts itself and shows the **MODE SELECT** menu (on the OLED, once soldered).
+
+**See what the box is saying (very useful):** click the **magnifying-glass icon** (top right) to open the Serial Monitor, and set the dropdown (bottom right) to **115200 baud**. You'll see the boot log, the menu state, and any errors in plain text. On a bare board this is your only feedback.
+
+### 2.6 Prepare the SD card (the phone app lives on the card) (~10 min)
+
+1. Take the **32 GB FAT32 MicroSD card**. New card: open **Disk Utility**, select it, **Erase → MS-DOS (FAT)**, name it anything. (Never erase after it's been in the box — that wipes your captured games.)
+2. Open **Terminal** (Cmd+Space, type `terminal`) and run, one line at a time:
+   ```bash
+   cd ~/Documents/"GitHub Repos"/smart-billiards
+   python3 deploy/build_site.py
+   ```
+   `python3` is already on every Mac, nothing to install. This creates a folder **`www_sd/`** inside the repo.
+3. Put the card in the Mac (card reader). In **Finder** it shows up like a USB stick.
+4. Open the card, create a folder named exactly **`www`** (lowercase) on it.
+5. Open the repo's **`www_sd/`** folder, select **everything inside it** (index.html, app.js, style.css, …) and copy it **into the card's `www` folder**.
+6. Eject the card (Finder eject icon) and slide it into the box's card slot.
 
 Final card layout:
 
@@ -35,9 +89,35 @@ Final card layout:
 /models/  /audio/   (Stage 2 features, optional)
 ```
 
-### 2.3 (Optional) Host the app on Neocities
+### 2.7 Phone setup (nothing to install, ~2 min)
+
+1. Power the box and pick **BILLIARD** on the boot menu (or just wait 45 s, it auto-picks).
+2. On the phone: **Settings → Wi-Fi** → join **`SmartBilliards-CAM`**, password **`billiards123`**.
+3. The phone will warn **"No Internet Connection"** — that is correct and expected (the box has no internet). Stay connected anyway.
+4. Open **Safari** and type exactly: **`192.168.4.1`** → the app loads.
+5. To make it feel like a real app: tap the **Share** button → **Add to Home Screen** → Add. From now on open it from the home screen icon, full-screen, no browser bar.
+
+### 2.8 First-run check (~5 min)
+
+1. In the app: **⚙ Settings tab → Run self-test**. Every line should be green. If one is red, its name tells you which part to check (SD = card seating, CAM = camera ribbon, …).
+2. Clamp the box over the table (or hold it), then run **table calibration** once (see 3.2).
+3. **Game tab → Start game**, wave a hand over the table (OLED: OBSTRUCTED), take it away and hold still for 2 s: chime + green flash + a new state in History. Setup complete.
+
+### 2.9 (Optional, skip for normal use) Host the app on Neocities
 
 Upload the contents of `site/` at neocities.org/dashboard (same flow as Dungeon Darts). The hosted copy runs in **demo mode** (bundled sample table images) so anyone can browse the UI without hardware. Real play always uses the copy served by the box itself (see 3.1).
+
+### 2.10 Install troubleshooting
+
+| Problem | Fix |
+|---|---|
+| No port in Tools → Port | Charge-only USB-C cable (most common cause) → swap cables; else double-press RESET and re-check |
+| Upload stuck on "Connecting….." | Double-press RESET right before clicking Upload (bootloader mode) |
+| Red error mentioning `PSRAM` | Tools → PSRAM must be **OPI PSRAM** |
+| Compile error "No such file … .h" | A library from 2.3 is missing — redo 2.3, exact names, and accept the dependency popups |
+| Compile error about **sketch too big** | Tools → Flash Size must be **8MB** |
+| Safari can't reach `192.168.4.1` | Phone not on `SmartBilliards-CAM`; Wi-Fi auto-switched back to home network (join again, tell the phone to stay) |
+| App loads but "demo mode" banner | The SD card `/www` folder is empty or the card isn't seated — redo 2.6 |
 
 ## 3. Daily use
 
@@ -56,6 +136,8 @@ Use the **side button** (D7):
 - **Long press** (hold ~1 s): validate the highlighted mode (confirmation chime + green flash), then the box boots into it.
 
 To get back to the menu later: **hold the side button ~3 s** at any time in billiards mode and the box reboots into the menu. In companion mode, a long press does the same.
+
+No press at all for **45 s** (bench testing with no button wired, or you walked away)? The box boots the highlighted mode by itself so it never gets stuck at the menu.
 
 ### 3.1 Connect and start a game
 
@@ -125,7 +207,9 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 
 In COMPANION mode `/frame` and `/stream` are disabled (the escape judge owns the camera), and `/telemetry` gains an `escape` block (verify status, ring, object list).
 
-## 5. Development without hardware
+## 5. Development without hardware (optional — not needed to use the box)
+
+Only relevant if you want to change the app or firmware before the hardware is soldered. A fake "box" runs on the Mac and serves the identical API:
 
 ```bash
 # mock box (synthetic pool table, or your webcam without --synthetic)
