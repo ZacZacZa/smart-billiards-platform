@@ -2,6 +2,8 @@
  * Stage 3 — Camera Box Server (Seeed Studio XIAO ESP32-S3 Sense)
  *
  * Turns the Camera Box into an autonomous pool-table state recorder:
+ *   - Boot mode menu on the side button (short press = switch BILLIARD /
+ *     COMPANION, long press = validate; hold 3 s later = back to the menu)
  *   - Hosts WiFi SoftAP "SmartBilliards-CAM" (192.168.4.1)
  *   - Serves the companion web app from SD /www on port 80 + MJPEG on port 81
  *   - Runs the capture FSM on Core 1: VL53L1X obstruction + MPU6050 mount check
@@ -74,9 +76,10 @@ bool sdOk = false, camOk = false, ampOk = false;
 volatile bool evCaptureFlash = false, evPlaceJustLocked = false;
 volatile bool evGameStarted = false, evGameEnded = false;
 
-const uint16_t NUM_LEDS     = 12;
-const uint8_t  SAFE_LED_BRI = 55;
 const uint32_t AUDIO_SR_HZ  = 16000;
+
+volatile AppMode g_appMode      = APP_BILLIARDS;  // set by the boot menu
+volatile bool    g_modeSelected = false;          // true once a mode is validated
 
 U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
 Adafruit_MPU6050  mpu;
@@ -315,6 +318,18 @@ void setup() {
   camOk = initCamera();
   loadCalibration();  // re-apply saved table calibration (thresholds, exposure lock)
 
+  // ── BOOT MODE MENU (blocks until the side button validates a mode) ─────────
+  // short press = switch BILLIARD / COMPANION, long press = validate.
+  AppMode mode = runModeMenu();
+  g_appMode      = mode;
+  g_modeSelected = true;
+  Serial.printf("[OK] app mode: %s\n", appName(mode));
+
+  if (mode == APP_COMPANION) {
+    // Escape Game companion firmware is a later stage — idle stub from here on.
+    runCompanionIdle();   // never returns; long press reboots back to the menu
+  }
+
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
   Serial.printf("[OK] AP %s  ip=%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
@@ -330,6 +345,20 @@ void setup() {
 }
 
 void loop() {
+  // hold the side button ~3 s → reboot back to the boot mode menu
+  static uint32_t btnHoldSince = 0;
+  if (digitalRead(PIN_BTN) == LOW) {
+    if (!btnHoldSince) btnHoldSince = millis();
+    else if (millis() - btnHoldSince > 3000) {
+      if (ampOk) playToneHz(880.0f, 90);
+      Serial.println("[BTN] held 3 s → reboot to mode menu");
+      delay(200);
+      ESP.restart();
+    }
+  } else {
+    btnHoldSince = 0;
+  }
+
   // battery estimate: 100% → 5% over ~9.5 h of uptime (no free ADC pin; see manual)
   uint32_t upMin = (millis() - bootMs) / 60000;
   uint8_t pct = upMin >= 570 ? 5 : 100 - (upMin * 95) / 570;

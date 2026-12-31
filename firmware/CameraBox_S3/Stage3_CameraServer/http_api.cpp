@@ -135,7 +135,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     strcpy(gamePart, "null");
   }
   snprintf(json, sizeof(json),
-    "{\"fw\":\"stage3-box\",\"fsm\":\"%s\",\"states_captured\":%u,"
+    "{\"fw\":\"stage3-box\",\"mode\":\"%s\",\"fsm\":\"%s\",\"states_captured\":%u,"
     "\"latest_state\":\"%s\","
     "\"imu\":{\"pitch_deg\":%.1f,\"roll_deg\":0.0,\"flat_ok\":%s},"
     "\"tof\":{\"dist_mm\":%u,\"table_dist_mm\":%u,\"clear_ok\":%s},"
@@ -143,7 +143,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     "\"battery\":{\"pct\":%u,\"v_mv\":%u,\"est\":true},"
     "\"place\":{\"active\":%s,\"target\":\"%s\",\"diff\":%.3f,\"locked\":%s},"
     "\"game\":%s}",
-    fsmName(s.fsm), s.statesCaptured, s.latestStateUrl,
+    appName(g_appMode), fsmName(s.fsm), s.statesCaptured, s.latestStateUrl,
     -s.tiltDeg, s.flatOk ? "true" : "false",
     s.liveDistMm, s.tableDistMm, s.tofClearOk ? "true" : "false",
     s.mountOk ? "true" : "false",

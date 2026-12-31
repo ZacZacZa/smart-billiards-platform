@@ -21,6 +21,10 @@
 // D8/D9/D10 reserved for internal MicroSD SPI — never wire
 #define PIN_SD_CS     21
 
+// ── LED RING ──────────────────────────────────────────────────────────────────
+constexpr uint16_t NUM_LEDS     = 12;   // WS2812B ring
+constexpr uint8_t  SAFE_LED_BRI = 55;   // keep brightness easy on the eyes + battery
+
 // ── WIFI SOFTAP ───────────────────────────────────────────────────────────────
 #define AP_SSID      "SmartBilliards-CAM"
 #define AP_PASSWORD  "billiards123"
@@ -57,6 +61,15 @@ inline const char* fsmName(FsmState s) {
 
 // ── CAMERA MODES (single sensor, switched at runtime) ────────────────────────
 enum CamMode : uint8_t { CAM_GRAY, CAM_STREAM, CAM_HIRES };
+
+// ── APP MODES (chosen on the boot menu with the side button) ─────────────────
+enum AppMode : uint8_t { APP_BILLIARDS, APP_COMPANION };
+inline const char* appName(AppMode m) {
+  switch (m) {
+    case APP_COMPANION: return "companion";
+    default:            return "billiards";
+  }
+}
 
 // ── SHARED STATE (guard with stateMux) ────────────────────────────────────────
 struct SharedState {
@@ -100,7 +113,14 @@ extern volatile bool     evPlaceJustLocked; // place mode just locked in
 extern volatile bool     evGameStarted;
 extern volatile bool     evGameEnded;
 
+// app mode chosen on the boot menu (valid once g_modeSelected is true)
+extern volatile AppMode g_appMode;
+extern volatile bool    g_modeSelected;
+
 // ── CROSS-FILE FUNCTIONS ──────────────────────────────────────────────────────
+// mode_menu.cpp
+AppMode  runModeMenu();       // blocks until the side button validates a mode
+void     runCompanionIdle();  // Escape Game stub; long press reboots to the menu
 // camera_fsm.cpp
 void     startFsmTask();
 bool     captureSettledState();

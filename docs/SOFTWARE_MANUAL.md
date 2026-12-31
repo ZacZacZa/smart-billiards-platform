@@ -41,9 +41,25 @@ Upload the contents of `site/` at neocities.org/dashboard (same flow as Dungeon 
 
 ## 3. Daily use
 
+### 3.0 Boot menu (pick a mode)
+
+At power-on the box shows a mode menu on the OLED before anything else starts:
+
+| Mode | What it is |
+|------|------------|
+| **1 BILLIARD** | The pool-table recorder: WiFi AP + web app + auto-capture (everything in this manual) |
+| **2 COMPANION** | The Escape Game perception box (Stage 4, in development; shows a placeholder screen for now) |
+
+Use the **side button** (D7):
+
+- **Short press** (tap): switch between the two modes. The LED ring previews the highlighted mode (green = billiard, blue = companion), so the menu works even with no OLED attached.
+- **Long press** (hold ~1 s): validate the highlighted mode (confirmation chime + green flash), then the box boots into it.
+
+To get back to the menu later: **hold the side button ~3 s** at any time in billiards mode and the box reboots into the menu. In companion mode, a long press does the same.
+
 ### 3.1 Connect and start a game
 
-1. Clamp the Camera Box above the table, camera pointing straight down, and power it on. The OLED shows the WiFi name.
+1. Clamp the Camera Box above the table, camera pointing straight down, and power it on. Pick **BILLIARD** on the boot menu (long press), then the OLED shows the WiFi name.
 2. On your phone: join WiFi `SmartBilliards-CAM` (password `billiards123`).
 3. Open `http://192.168.4.1` in Safari. (Add to Home Screen for full-screen app feel.)
 4. **First time on a new table: run table calibration** (Settings → Start calibration, see 3.2). Once done it persists on the SD card and reloads at every boot.
@@ -84,7 +100,7 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/` , `/app.js`, … | GET | Static web app from SD `/www` |
 | `/shots/<game>/<file>` | GET | Captured JPEG |
 | `/stream` (port 81) | GET | MJPEG multipart stream (VGA ~10 fps) |
-| `/telemetry` | GET | FSM state, mount/ToF/IMU, battery, score, place status |
+| `/telemetry` | GET | Active mode (`billiards`/`companion`), FSM state, mount/ToF/IMU, battery, score, place status |
 | `/state/latest` | GET | Latest settled-state JPEG |
 | `/history` | GET | Games list |
 | `/history?game=<id>` | GET | States of one game |
@@ -143,7 +159,7 @@ python3 scripts/apply_manual_branding.py
 
 ## 9. Roadmap (next sessions)
 
-- **Escape Game** (Remote-based): RFID clue scanning, haptic patterns, keypad ciphers — reuses this firmware's ESP-NOW + event plumbing.
+- **Escape Game / Companion mode** (in progress): the boot menu's COMPANION mode will boot the Stage 4 escape firmware. The ESP-NOW protocol is defined in `escape_protocol.h` (badge scans, verify/enroll via camera judge, ring effects), and the mock already serves the `/escape/*` HTTP endpoints for web app development.
 - **AI Object Recognition Box**: VLM HTTPS POST of a captured frame, spoken answer via the speaker.
 - **Real ball tracking**: per-ball positions, pocket detection, 4-corner homography warp (math already prototyped in `vision/billiards_tracker.py`).
 - **Stage 3 Remote sketch**: score buttons and scoreboard on the Remote OLED.
