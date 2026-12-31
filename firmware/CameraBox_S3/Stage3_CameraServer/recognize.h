@@ -19,14 +19,23 @@
 #define ESC_RGB565_LEN     (ESC_FRAME_PX * 2)
 
 // ── TUNABLES (mirror ESCAPE{} in vision/mock_camera_box.py) ──────────────────
-#define ESC_DIFF_THRESH    25      // gray absdiff per-pixel threshold vs baseline
+#define ESC_DIFF_THRESH    25      // max per-channel (chroma+luma) absdiff vs baseline,
+                                   // 0-255 scale. Chroma, not luma-only: colored props
+                                   // can be luma-identical to the background.
+#define ESC_OPEN_KERNEL    5       // morphological open kxk: detaches background blobs
+                                   // touching the object (thin bridge = merged blob =
+                                   // corrupted shape) and erases speckles
 #define ESC_MIN_BLOB_AREA  250     // px at 160x120
 #define ESC_HIST_BINS      18      // hue bins of 10 (OpenCV hue scale 0-179)
 #define ESC_SAT_MIN        40      // ignore near-gray pixels in the hue histogram
 #define ESC_VAL_MIN        40      // ignore near-black pixels
-#define ESC_HIST_WEIGHT    0.6f
-#define ESC_HU_WEIGHT      0.4f
-#define ESC_HU_REF         1.0f
+// score weights (mirror ESCAPE{} in the mock): color first, then shape via the
+// FIRST TWO log-Hu moments only (high-order ones are noise-fragile), extent,
+// relative area. See recognize.cpp escScore().
+#define ESC_HIST_WEIGHT    0.44f
+#define ESC_HU2_WEIGHT     0.32f
+#define ESC_EXT_WEIGHT     0.14f
+#define ESC_AREA_WEIGHT    0.10f
 #define ESC_MATCH_MIN_CONF 0.62f
 
 // ── SIGNATURE ─────────────────────────────────────────────────────────────────
@@ -39,9 +48,10 @@ struct EscSignature {
   int16_t  hue;                  // dominant hue 0-179, -1 if too few colored px
 };
 
-// rgb565: ESC_RGB565_LEN bytes. baseGray: ESC_FRAME_PX bytes (luma of the
-// empty scene). Returns false when no object blob >= ESC_MIN_BLOB_AREA.
-bool escExtractSignature(const uint8_t* rgb565, const uint8_t* baseGray, EscSignature* out);
+// rgb565: ESC_RGB565_LEN bytes. baseRgb565: ESC_RGB565_LEN bytes (RGB565 of
+// the empty scene — color baseline, see ESC_DIFF_THRESH note).
+// Returns false when no object blob >= ESC_MIN_BLOB_AREA.
+bool escExtractSignature(const uint8_t* rgb565, const uint8_t* baseRgb565, EscSignature* out);
 
 // Combined color+shape similarity, 0..1 (higher = more alike).
 float escScore(const EscSignature* a, const EscSignature* b);

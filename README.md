@@ -399,11 +399,12 @@ Works immediately. HSV histogram detects ball colors (yellow/blue/red/purple/ora
 Place WAV files at `/audio/<color_name>.wav` on the SD card for spoken responses.
 Example filenames: `yellow.wav`, `red.wav`, `black_8-ball.wav`, `white_cue_ball.wav`
 
-Generate them with macOS Text-to-Speech:
+Generate them with macOS Text-to-Speech (built-in tools only, nothing to install):
 ```bash
 say -v Zoe "Yellow ball detected" -o yellow.aiff
-ffmpeg -i yellow.aiff -ar 16000 -ac 1 yellow.wav
+afconvert -f WAVE -d 'LEI16@16000' yellow.aiff yellow.wav
 ```
+Or use the generator script: `scripts/make_audio.sh` (base set) and `scripts/make_audio.sh obj yellow "yellow ball"` (one file).
 
 ---
 
@@ -513,10 +514,10 @@ The 32 GB MicroSD card must be formatted **FAT32** (see Step 5 above).
 
 ### Generating audio files
 
-**macOS (built-in TTS):**
+**macOS (built-in TTS, nothing to install):**
 ```bash
-say -v Zoe -r 170 "Yellow ball detected" -o yellow.aiff && ffmpeg -i yellow.aiff -ar 16000 -ac 1 audio/yellow.wav
-say -v Zoe -r 170 "Locked in" -o locked.aiff && ffmpeg -i locked.aiff -ar 16000 -ac 1 audio/locked_in.wav
+say -v Zoe -r 170 "Yellow ball detected" -o yellow.aiff && afconvert -f WAVE -d 'LEI16@16000' yellow.aiff audio/yellow.wav
+say -v Zoe -r 170 "Locked in" -o locked.aiff && afconvert -f WAVE -d 'LEI16@16000' locked.aiff audio/locked_in.wav
 ```
 
 **Free online TTS:**

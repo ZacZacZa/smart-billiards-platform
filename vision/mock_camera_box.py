@@ -81,14 +81,23 @@ FSM_SETTLED = "SETTLED"
 # thresholds tuned here mean the same thing on hardware. All vision math runs
 # on a 160x120 frame (QQVGA), same as the box.
 ESCAPE = {
-    "diff_thresh": 25,       # gray absdiff per-pixel threshold vs baseline
+    "diff_thresh": 25,       # max per-channel (chroma+luma) absdiff vs baseline
+    "open_kernel": 5,        # morphological open kxk: detaches background blobs
+                             # touching the object (a 1-2 px bridge would merge and
+                             # corrupt the shape signature) and erases speckles
     "min_blob_area": 250,    # px at 160x120 — smaller blobs are noise
     "hist_bins": 18,         # hue bins of 10 (OpenCV hue scale 0-179)
     "sat_min": 40,           # ignore near-gray pixels in the hue histogram
     "val_min": 40,           # ignore near-black pixels in the hue histogram
-    "hist_weight": 0.6,      # color vs shape weight in the combined score
-    "hu_weight": 0.4,
-    "hu_ref": 1.0,           # Hu distance normalization reference
+    # score = 1 - (hist_w*hist_dist + hu2_w*min(hu2_dist/1.5,1)
+    #              + ext_w*min(ext_dist/0.15,1) + area_w*min(area_dist/0.3,1))
+    # hu2 uses only the FIRST TWO log-Hu moments: high-order moments swing wildly
+    # under pixel noise; with the 5x5 open the first two are rock stable (0.0
+    # same-shape, 1.4-3.3 across shapes in the synthetic scenes).
+    "hist_weight": 0.44,
+    "hu2_weight": 0.32,
+    "ext_weight": 0.14,      # extent (fill ratio) separates disc vs square well
+    "area_weight": 0.10,
     "match_min_conf": 0.62,  # below this, identify returns None ("unknown")
 }
 
@@ -145,7 +154,10 @@ class SyntheticScene:
     def step(self):
         now = time.time()
         # move a random ball every 8-12 s
-        if now - self.last_move > self.rng.uniform(8, 12):
+        # (suppressed while an escape object is planted: escape mode simulates a
+        # static room — wandering balls next to the object would merge into its
+        # diff blob and corrupt the shape signature)
+        if not self.planted and now - self.last_move > self.rng.uniform(8, 12):
             b = self.rng.choice(self.balls)
             b[0] = int(np.clip(b[0] + self.rng.randint(-120, 120), 60, self.W - 60))
             b[1] = int(np.clip(b[1] + self.rng.randint(-80, 80), 60, self.H - 60))
@@ -195,11 +207,27 @@ def esc_gray(frame_bgr):
     return cv2.resize(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY), (160, 120))
 
 
-def esc_extract_signature(frame_bgr, baseline_gray):
-    """Returns (signature, blob_mask) or (None, None) if no object blob found."""
-    gray = esc_gray(frame_bgr)
-    diff = cv2.absdiff(gray, baseline_gray)
+def esc_small(frame_bgr):
+    """160x120 color frame — the escape baseline is stored in color."""
+    return cv2.resize(frame_bgr, (160, 120))
+
+
+def esc_extract_signature(frame_bgr, baseline_bgr):
+    """Returns (signature, blob_mask) or (None, None) if no object blob found.
+
+    baseline_bgr is the 160x120 empty scene in COLOR (esc_small), and the diff
+    is max per-channel absdiff. Chroma, not luma-only: colored props can be
+    luma-identical to the background (a red disc reads ~88 gray on ~107 gray
+    felt and a luma diff of 25 would never see it). Firmware recognize.cpp
+    mirrors this exactly.
+    """
+    small = esc_small(frame_bgr)
+    diff = np.max(np.abs(small.astype(np.int16) - baseline_bgr.astype(np.int16)),
+                  axis=2).astype(np.uint8)
     _, mask = cv2.threshold(diff, ESCAPE["diff_thresh"], 255, cv2.THRESH_BINARY)
+    k = ESCAPE["open_kernel"]
+    if k > 1:
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
     n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
     best, best_area = -1, 0
     for i in range(1, n):
@@ -258,12 +286,21 @@ def esc_hist_corr(a, b):
 
 
 def esc_score(sig_a, sig_b):
-    """Combined color+shape distance → confidence 0..1 (higher = more alike)."""
+    """Combined color+shape distance → confidence 0..1 (higher = more alike).
+
+    Shape terms: first-two log-Hu moments (high-order ones are noise-fragile),
+    extent, and relative area — all robust after the 5x5 morphological open.
+    Mirrors firmware escScore() in recognize.cpp.
+    """
     hist_dist = 1.0 - esc_hist_corr(sig_a["hist"], sig_b["hist"])
     va, vb = esc_hu_vec(sig_a["hu"]), esc_hu_vec(sig_b["hu"])
-    hu_dist = sum(abs(x - y) for x, y in zip(va, vb)) / 7.0
+    hu2_dist = sum(abs(x - y) for x, y in zip(va[:2], vb[:2])) / 2.0
+    ext_dist = abs(sig_a["extent"] - sig_b["extent"])
+    area_dist = abs(sig_a["area"] - sig_b["area"]) / max(sig_a["area"], sig_b["area"], 1)
     score = ESCAPE["hist_weight"] * hist_dist + \
-        ESCAPE["hu_weight"] * min(hu_dist / ESCAPE["hu_ref"], 1.0)
+        ESCAPE["hu2_weight"] * min(hu2_dist / 1.5, 1.0) + \
+        ESCAPE["ext_weight"] * min(ext_dist / 0.15, 1.0) + \
+        ESCAPE["area_weight"] * min(area_dist / 0.3, 1.0)
     return max(0.0, 1.0 - score)
 
 
@@ -316,7 +353,7 @@ class BoxState:
 
         # escape mode state (mirrors firmware escape.cpp)
         self.escape = {
-            "baseline_gray": None,      # 160x120 empty-scene reference
+            "baseline": None,           # 160x120 empty-scene reference (color, esc_small)
             "objects": [],              # enrolled: {id,name,hist,hu,aspect,extent,area,hue}
             "next_id": 1,
             "verify": None,             # {"judge","target","deadline","status","label","confidence"}
@@ -454,16 +491,16 @@ class BoxState:
             for obj in self.escape["objects"]:
                 f.write(json.dumps(obj) + "\n")
 
-    def escape_baseline_gray(self):
-        """160x120 empty-scene reference; captured lazily, refreshable."""
-        if self.escape["baseline_gray"] is None:
+    def escape_baseline(self):
+        """160x120 empty-scene reference in color; captured lazily, refreshable."""
+        if self.escape["baseline"] is None:
             if self.synthetic:
                 frame = self.scene.render_baseline()
             else:
                 frame = self.grab_frame()
             if frame is not None:
-                self.escape["baseline_gray"] = esc_gray(frame)
-        return self.escape["baseline_gray"]
+                self.escape["baseline"] = esc_small(frame)
+        return self.escape["baseline"]
 
     def escape_frame(self):
         """Current frame for judging (webcam: live; synthetic: scripted scene)."""
@@ -485,7 +522,7 @@ class BoxState:
             print("[mock] escape verify: TIMEOUT (nothing shown)")
 
     def escape_run_judge(self):
-        base = self.escape_baseline_gray()
+        base = self.escape_baseline()
         frame = self.escape_frame()
         if base is None or frame is None:
             with self.lock:
@@ -521,7 +558,7 @@ class BoxState:
         print(f"[mock] escape verify: {status} label={label!r} want={target!r} conf={conf:.2f}")
 
     def escape_enroll(self, name):
-        base = self.escape_baseline_gray()
+        base = self.escape_baseline()
         frame = self.escape_frame()
         if base is None or frame is None:
             return None, "no frame"
@@ -870,8 +907,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/escape/baseline":
             with BOX.lock:
-                BOX.escape["baseline_gray"] = None
-            ok = BOX.escape_baseline_gray() is not None
+                BOX.escape["baseline"] = None
+            ok = BOX.escape_baseline() is not None
             print(f"[mock] escape baseline recaptured: {ok}")
             return self._json({"ok": ok})
 

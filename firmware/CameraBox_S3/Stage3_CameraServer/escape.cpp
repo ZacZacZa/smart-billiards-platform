@@ -45,7 +45,9 @@ struct EscObject {
 static EscObject g_objects[ESC_MAX_OBJECTS];
 static uint8_t   g_objCount = 0;
 static uint8_t   g_nextId   = 1;
-static uint8_t*  g_baseline = nullptr;   // 160x120 luma of the empty scene
+static uint8_t*  g_baseline = nullptr;   // 160x120 RGB565 of the empty scene (NOT luma:
+                                         // colored props can be luma-identical to the
+                                         // background — see escExtractSignature)
 static uint8_t*  g_frameBuf = nullptr;   // RGB565 capture buffer
 
 // ── ASYNC FSM STATE ───────────────────────────────────────────────────────────
@@ -113,8 +115,8 @@ static bool escCapture() {
 
 static bool captureBaseline() {
   if (!g_baseline || !escCapture()) return false;
-  for (int i = 0; i < ESC_FRAME_PX; i++) g_baseline[i] = escRgb565Gray(g_frameBuf, i);
-  Serial.println("[ESC] baseline captured");
+  memcpy(g_baseline, g_frameBuf, ESC_RGB565_LEN);   // color baseline (see header comment)
+  Serial.println("[ESC] baseline captured (RGB565)");
   return true;
 }
 
@@ -571,7 +573,7 @@ static void drainPackets() {
 // ── INIT + TICK ───────────────────────────────────────────────────────────────
 void escapeInit() {
   if (!g_frameBuf) g_frameBuf = (uint8_t*)ps_malloc(ESC_RGB565_LEN);
-  if (!g_baseline) g_baseline = (uint8_t*)ps_malloc(ESC_FRAME_PX);
+  if (!g_baseline) g_baseline = (uint8_t*)ps_malloc(ESC_RGB565_LEN);  // color, not luma
   loadDb();
   stateUpdate([](SharedState* s) { s->escObjectCount = g_objCount; });
   captureBaseline();   // empty scene assumed at boot

@@ -135,18 +135,62 @@ static void computeHu(const uint8_t* blob, float hu[7]) {
 }
 
 // ── PUBLIC API ────────────────────────────────────────────────────────────────
-bool escExtractSignature(const uint8_t* rgb565, const uint8_t* baseGray, EscSignature* out) {
+// baseRgb565: 160x120 empty-scene reference in RGB565 (NOT luma — colored
+// props on colored backgrounds can be luma-identical to the background, e.g.
+// a red disc reads ~88 gray on ~107 gray felt; per-channel diff catches them).
+bool escExtractSignature(const uint8_t* rgb565, const uint8_t* baseRgb565, EscSignature* out) {
   if (!allocBuffers()) return false;
 
-  // luma of the candidate frame (computed on the fly for the diff)
   int bbox[4];
   uint16_t label = 0;
-  // build diff mask directly (avoid a second gray buffer)
+  // build diff mask directly: max per-channel absdiff (chroma + luma)
   for (int i = 0; i < ESC_FRAME_PX; i++) {
-    int d = (int)escRgb565Gray(rgb565, i) - (int)baseGray[i];
-    if (d < 0) d = -d;
+    uint16_t a = rgb565[i * 2] | (rgb565[i * 2 + 1] << 8);
+    uint16_t b = baseRgb565[i * 2] | (baseRgb565[i * 2 + 1] << 8);
+    uint8_t ar, ag, ab, br, bg, bb;
+    rgb565Unpack(a, &ar, &ag, &ab);
+    rgb565Unpack(b, &br, &bg, &bb);
+    int dr = ar - br, dg = ag - bg, db = ab - bb;
+    if (dr < 0) dr = -dr; if (dg < 0) dg = -dg; if (db < 0) db = -db;
+    int d = dr > dg ? dr : dg; if (db > d) d = db;
     g_mask[i] = (d > ESC_DIFF_THRESH) ? 1 : 0;
   }
+
+  // morphological open (erode then dilate, ESC_OPEN_KERNEL x ESC_OPEN_KERNEL):
+  // detaches background blobs touching the object blob (a thin bridge would
+  // merge into it and corrupt the shape signature) and erases speckles.
+  // Mirrors the cv2.morphologyEx(MORPH_OPEN) call in the mock.
+#if ESC_OPEN_KERNEL > 1
+  {
+    const int R = ESC_OPEN_KERNEL / 2;
+    for (int y = 0; y < ESC_FRAME_H; y++) {          // erode → g_blob
+      for (int x = 0; x < ESC_FRAME_W; x++) {
+        uint8_t keep = 1;
+        for (int dy = -R; dy <= R && keep; dy++) {
+          int ny = y + dy; if (ny < 0 || ny >= ESC_FRAME_H) { keep = 0; break; }
+          for (int dx = -R; dx <= R; dx++) {
+            int nx = x + dx; if (nx < 0 || nx >= ESC_FRAME_W) { keep = 0; break; }
+            if (!g_mask[ny * ESC_FRAME_W + nx]) { keep = 0; break; }
+          }
+        }
+        g_blob[y * ESC_FRAME_W + x] = keep;
+      }
+    }
+    memset(g_mask, 0, ESC_FRAME_PX);                 // dilate → g_mask
+    for (int y = 0; y < ESC_FRAME_H; y++) {
+      for (int x = 0; x < ESC_FRAME_W; x++) {
+        if (!g_blob[y * ESC_FRAME_W + x]) continue;
+        for (int dy = -R; dy <= R; dy++) {
+          int ny = y + dy; if (ny < 0 || ny >= ESC_FRAME_H) continue;
+          for (int dx = -R; dx <= R; dx++) {
+            int nx = x + dx; if (nx < 0 || nx >= ESC_FRAME_W) continue;
+            g_mask[ny * ESC_FRAME_W + nx] = 1;
+          }
+        }
+      }
+    }
+  }
+#endif
   // largestBlob expects the mask in g_mask already — inline its labeling here
   memset(g_label, 0, ESC_FRAME_PX * sizeof(uint16_t));
   uint16_t nextLabel = 0, bestLabel = 0;
@@ -248,16 +292,21 @@ static void huVec(const float* hu, float* out) {
 }
 
 float escScore(const EscSignature* a, const EscSignature* b) {
+  // Mirrors esc_score() in the mock. Shape terms use only the FIRST TWO log-Hu
+  // moments (high-order ones swing wildly under pixel noise), plus extent and
+  // relative area — all robust after the 5x5 morphological open.
   float histDist = 1.0f - histCorr(a->hist, b->hist);
   float va[7], vb[7];
   huVec(a->hu, va);
   huVec(b->hu, vb);
-  float huDist = 0;
-  for (int i = 0; i < 7; i++) huDist += fabsf(va[i] - vb[i]);
-  huDist /= 7.0f;
-  float huNorm = huDist / ESC_HU_REF;
-  if (huNorm > 1.0f) huNorm = 1.0f;
-  float score = ESC_HIST_WEIGHT * histDist + ESC_HU_WEIGHT * huNorm;
+  float hu2Dist = (fabsf(va[0] - vb[0]) + fabsf(va[1] - vb[1])) / 2.0f;
+  float hu2Norm = hu2Dist / 1.5f;  if (hu2Norm > 1.0f)  hu2Norm = 1.0f;
+  float extNorm = fabsf(a->extent - b->extent) / 0.15f; if (extNorm > 1.0f) extNorm = 1.0f;
+  float areaNorm = fabsf((float)a->area - (float)b->area) /
+                   (float)(a->area > b->area ? a->area : (b->area ? b->area : 1)) / 0.3f;
+  if (areaNorm > 1.0f) areaNorm = 1.0f;
+  float score = ESC_HIST_WEIGHT * histDist + ESC_HU2_WEIGHT * hu2Norm +
+                ESC_EXT_WEIGHT * extNorm + ESC_AREA_WEIGHT * areaNorm;
   float conf = 1.0f - score;
   return conf < 0 ? 0 : conf;
 }

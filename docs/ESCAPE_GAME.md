@@ -217,11 +217,20 @@ The box speaks by splicing WAV clips from the SD card `/audio/` folder (16 kHz m
 | `obj_<name>.wav` | per enrolled object, e.g. `obj_brass_key.wav` |
 | `cue_<n>.wav` | badge audio cue (audioCueId in ESP-NOW badge events) |
 
-Missing clips fall back to chimes. Generate them on macOS:
+Missing clips fall back to chimes. Generate them on macOS with built-in tools only (nothing to install) — easiest via the repo script:
 
 ```bash
-say -v Zoe -r 170 "I'm not looking for a" -o nl.aiff && ffmpeg -i nl.aiff -ar 16000 -ac 1 audio/not_looking_for.wav
-say -v Zoe -r 170 "spoon" -o s.aiff && ffmpeg -i s.aiff -ar 16000 -ac 1 audio/obj_spoon.wav
+scripts/make_audio.sh                          # base set (success, not_looking_for) → audio_out/
+scripts/make_audio.sh obj spoon "spoon"        # one object clip → audio_out/obj_spoon.wav
+scripts/make_audio.sh cue 3 "You found clue three"
+# then copy the .wav files to the SD card's /audio/ folder
+```
+
+By hand, the equivalent commands are:
+
+```bash
+say -v Zoe -r 170 "I'm not looking for a" -o nl.aiff && afconvert -f WAVE -d 'LEI16@16000' nl.aiff audio/not_looking_for.wav
+say -v Zoe -r 170 "spoon" -o s.aiff && afconvert -f WAVE -d 'LEI16@16000' s.aiff audio/obj_spoon.wav
 ```
 
 ## 5. Dev loop without hardware
