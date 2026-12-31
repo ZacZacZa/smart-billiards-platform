@@ -185,19 +185,28 @@ async function renderGameStates(gameId) {
   v.appendChild(grid);
 }
 
-function renderStateViewer(gameData, idx) {
+const BALL_CSS = {
+  white: "#f8fafc", yellow: "#facc15", red: "#ef4444", blue: "#3b82f6",
+  green: "#22c55e", orange: "#fb923c", purple: "#a855f7", pink: "#ec4899",
+  black: "#1a1a1a", gray: "#9ca3af", unknown: "#6b7280",
+};
+
+async function renderStateViewer(gameData, idx) {
   const v = $("#view");
   const s = gameData.states[idx];
   v.innerHTML = "";
   const wrap = el(`<div class="viewer">
     <span class="back-link" id="back">← ${gameData.game}</span>
-    <img src="${s.url}" alt="${s.file}">
+    <div class="shot-wrap" id="shot-wrap">
+      <img src="${s.url}" alt="${s.file}">
+    </div>
     <div class="viewer-nav">
       <button class="btn" id="prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
       <span>${idx + 1} / ${gameData.states.length}</span>
       <button class="btn" id="next" ${idx === gameData.states.length - 1 ? "disabled" : ""}>Next →</button>
     </div>
     <div class="game-actions">
+      <button class="btn" id="view-toggle" style="display:none">Table view</button>
       <button class="btn primary" id="place-this">Place this layout</button>
     </div>
     <div class="note">Shot ${s.file} · ${fmtDate(s.epoch)}</div>
@@ -211,6 +220,58 @@ function renderStateViewer(gameData, idx) {
     await App.api.setPlaceTarget(s.url);
     switchTab("place");
   };
+
+  // ball overlay + top-down view, when the state has a ball sidecar
+  const side = await App.api.stateJson(s.url);
+  if (!side || !side.balls || !side.balls.length) return;
+  const balls = side.balls;
+  const wrap2 = $("#shot-wrap");
+  if (!wrap2) return;
+  for (const b of balls) {
+    const dot = el(`<div class="ball-dot" title="${b.color}${b.count > 1 ? " x" + b.count : ""}"></div>`);
+    dot.style.left = `${(b.x / 160) * 100}%`;
+    dot.style.top = `${(b.y / 120) * 100}%`;
+    dot.style.background = BALL_CSS[b.color] || BALL_CSS.unknown;
+    dot.textContent = b.count > 1 ? b.count : "";
+    wrap2.appendChild(dot);
+  }
+  if (balls[0].xmm !== undefined) {
+    const tog = $("#view-toggle");
+    tog.style.display = "";
+    let topdown = false;
+    tog.onclick = () => {
+      topdown = !topdown;
+      tog.textContent = topdown ? "Photo view" : "Table view";
+      if (topdown) renderTopDown(wrap2, balls);
+      else renderStateViewer(gameData, idx);
+    };
+  }
+}
+
+function renderTopDown(wrap, balls) {
+  wrap.innerHTML = `<canvas id="top-canvas" width="330" height="171"></canvas>`;
+  const cv = wrap.querySelector("canvas");
+  const ctx = cv.getContext("2d");
+  const W = 1930, H = 1000, sx = cv.width / W, sy = cv.height / H;
+  ctx.fillStyle = "#0d2818";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = "#4ade80";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, cv.width - 2, cv.height - 2);
+  ctx.fillStyle = "#050505";
+  const pk = 7;
+  [[0, 0], [cv.width / 2, 0], [cv.width, 0],
+   [0, cv.height], [cv.width / 2, cv.height], [cv.width, cv.height]]
+    .forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, pk, 0, 7); ctx.fill(); });
+  for (const b of balls) {
+    ctx.beginPath();
+    ctx.arc(b.xmm * sx, b.ymm * sy, 6, 0, 7);
+    ctx.fillStyle = BALL_CSS[b.color] || BALL_CSS.unknown;
+    ctx.fill();
+    ctx.strokeStyle = "#000";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 }
 
 /* ── PLACE tab ───────────────────────────────────────────── */
@@ -421,12 +482,52 @@ function renderCalibWizard() {
       $("#calib-out").innerHTML = "Applying…";
       const r = await App.api.calibrateFinish();
       if (!r.ok) { $("#calib-out").innerHTML = `✖ ${r.error}`; return; }
-      Calib.step = 0;
-      Calib.results = [];
+      Calib.step = 4;   // optional: table corners for the top-down view
+      Calib.corners = [];
       renderCalibWizard();
       $("#calib-out").innerHTML =
         `✔ Calibration saved.<br>Motion threshold → <b>${r.applied.motion_thresh}</b> ` +
         `(ball radius ${r.applied.ball_radius_px}px), exposure locked.`;
+    };
+  } else if (Calib.step === 4) {
+    const frameSrc = App.api.frameUrl() ? `${App.api.frameUrl()}?t=${Date.now()}` : App.api.demoFrame();
+    const CORNER_NAMES = ["top-left", "top-right", "bottom-right", "bottom-left"];
+    const marks = Calib.corners.map((c, i) =>
+      `<div class="corner-marker" style="left:${c.pctX}%;top:${c.pctY}%">${i + 1}</div>`).join("");
+    w.innerHTML = `
+      <h3 style="margin-bottom:8px">Step 4 (optional): table corners</h3>
+      <div class="note">Tap the 4 table corners on the photo, in order:
+      <b>${CORNER_NAMES[Calib.corners.length] || "done"}</b>.
+      This unlocks the top-down table view with real positions.</div>
+      <div class="calib-corners-wrap" id="corners-wrap">
+        <img src="${frameSrc}" alt="table frame" id="corners-img">
+        ${marks}
+      </div>
+      <div class="settings-actions">
+        <button class="btn primary" id="corners-save" ${Calib.corners.length === 4 ? "" : "disabled"}>Save corners</button>
+        <button class="btn" id="corners-reset">Reset taps</button>
+        <button class="btn" id="corners-skip">Skip</button>
+      </div>
+      <div class="note" id="calib-out"></div>`;
+    $("#corners-wrap").onclick = (e) => {
+      if (Calib.corners.length >= 4) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const pctX = ((e.clientX - rect.left) / rect.width) * 100;
+      const pctY = ((e.clientY - rect.top) / rect.height) * 100;
+      Calib.corners.push({ pctX, pctY,
+        x: Math.round((pctX / 100) * 160), y: Math.round((pctY / 100) * 120) });
+      renderCalibWizard();
+    };
+    $("#corners-reset").onclick = () => { Calib.corners = []; renderCalibWizard(); };
+    $("#corners-skip").onclick = () => { Calib.step = 0; Calib.results = []; renderCalibWizard(); };
+    const save = $("#corners-save");
+    if (save) save.onclick = async () => {
+      const flat = Calib.corners.flatMap((c) => [c.x, c.y]);
+      const r = await App.api.calibrateCorners(flat);
+      $("#calib-out").innerHTML = r.ok
+        ? "✔ Corners saved. State photos now show real table positions (Table view in History)."
+        : `✖ ${r.error || "failed"}`;
+      if (r.ok) { Calib.step = 0; Calib.results = []; }
     };
   }
 }

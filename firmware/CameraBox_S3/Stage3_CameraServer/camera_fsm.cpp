@@ -212,13 +212,60 @@ bool captureSettledState() {
   if (fb) esp_camera_fb_return(fb);
   havePrev = false;
 
+  // per-ball positions: RGB565 frame vs the empty-table color baseline,
+  // results into the sidecar /shots/<g>/state_XXXX.json (+ the JSONL entry)
+  char ballsJson[768] = "\"balls\":[]";
+  const uint8_t* tableRgb = calibTableRgb();
+  if (tableRgb) {
+    camSwitch(PIXFORMAT_RGB565, FRAMESIZE_QQVGA);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    fb = esp_camera_fb_get();
+    if (fb && fb->format == PIXFORMAT_RGB565 && fb->len >= GRAY_LEN * 2) {
+      static BallDetection balls[24];
+      int nBalls = balltrackExtract(fb->buf, tableRgb, balls, 24);
+      bool haveH = false;
+      {
+        float H[9];
+        haveH = calibHomography(H);
+      }
+      int n = snprintf(ballsJson, sizeof(ballsJson), "\"balls\":[");
+      for (int i = 0; i < nBalls && n < (int)sizeof(ballsJson) - 80; i++) {
+        if (haveH) {
+          n += snprintf(ballsJson + n, sizeof(ballsJson) - n,
+            "%s{\"x\":%u,\"y\":%u,\"r\":%u,\"color\":\"%s\",\"count\":%u,"
+            "\"xmm\":%.0f,\"ymm\":%.0f}",
+            i ? "," : "", balls[i].x, balls[i].y, balls[i].r, balls[i].color,
+            balls[i].count, balls[i].xmm, balls[i].ymm);
+        } else {
+          n += snprintf(ballsJson + n, sizeof(ballsJson) - n,
+            "%s{\"x\":%u,\"y\":%u,\"r\":%u,\"color\":\"%s\",\"count\":%u}",
+            i ? "," : "", balls[i].x, balls[i].y, balls[i].r, balls[i].color,
+            balls[i].count);
+        }
+      }
+      snprintf(ballsJson + n, sizeof(ballsJson) - n, "]");
+      if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(500)) == pdTRUE) {
+        char sidePath[72];
+        snprintf(sidePath, sizeof(sidePath), "%s.json", base);
+        char side[800];
+        snprintf(side, sizeof(side), "{\"file\":\"state_%04u.jpg\",%s}", idx, ballsJson);
+        sdWriteFile(sidePath, (const uint8_t*)side, strlen(side));
+        xSemaphoreGive(sdMux);
+      }
+      Serial.printf("[FSM] balltrack: %d balls\n", nBalls);
+    }
+    if (fb) esp_camera_fb_return(fb);
+    camSwitch(PIXFORMAT_GRAYSCALE, FRAMESIZE_QQVGA);   // back to FSM mode
+    havePrev = false;
+  }
+
   // log entry
   if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(500)) == pdTRUE) {
-    char log[56], line[160];
+    char log[56], line[960];
     snprintf(log, sizeof(log), "/logs/%s.jsonl", gid);
     snprintf(line, sizeof(line),
-             "{\"type\":\"state\",\"file\":\"state_%04u.jpg\",\"url\":\"%s.jpg\",\"ms\":%lu}",
-             idx, base, (unsigned long)millis());
+             "{\"type\":\"state\",\"file\":\"state_%04u.jpg\",\"url\":\"%s.jpg\",\"ms\":%lu,%s}",
+             idx, base, (unsigned long)millis(), ballsJson);
     sdAppendLine(log, line);
     xSemaphoreGive(sdMux);
   }

@@ -80,6 +80,18 @@ const DemoAPI = {
              applied: { motion_thresh: 27, ball_radius_px: 5, exposure_locked: true, aec_value: 300 },
              demo: true };
   },
+  async calibrateCorners() { return { ok: true, step: 4, homography: true, demo: true }; },
+  async stateJson(stateUrl) {
+    return { file: stateUrl.split("/").pop(),
+             balls: [
+               { x: 80, y: 60, r: 4, color: "white", count: 1, xmm: 965, ymm: 500 },
+               { x: 100, y: 50, r: 4, color: "yellow", count: 1, xmm: 1180, ymm: 430 },
+               { x: 108, y: 65, r: 4, color: "blue", count: 1, xmm: 1265, ymm: 540 },
+               { x: 60, y: 75, r: 4, color: "red", count: 1, xmm: 700, ymm: 620 },
+               { x: 115, y: 42, r: 4, color: "black", count: 1, xmm: 1350, ymm: 350 },
+             ] };
+  },
+  frameUrl() { return null; },  // demo uses demoFrame() instead
   async selfTest() {
     return { pass: true, demo: true,
              checks: { camera_gray_mode: true, camera_jpeg_mode: true, sd_read_write: true,
@@ -134,6 +146,20 @@ const HardwareAPI = {
   calibrateStart() { return this._post("/calibrate/start"); },
   calibrateBall() { return this._post("/calibrate/ball"); },
   calibrateFinish() { return this._post("/calibrate/finish"); },
+  calibrateCorners(corners) { return this._post("/calibrate/corners", { corners }); },
+  // ball sidecar for a state photo; null when the box has no ball data for it
+  async stateJson(stateUrl) {
+    try {
+      const res = await fetch(stateUrl.replace(".jpg", ".json"));
+      if (!res.ok) return null;
+      return res.json();
+    } catch (_) { return null; }
+  },
+  frameUrl() {
+    const isMock = location.port === "8080";
+    const p = isMock ? "" : "";
+    return `${location.protocol}//${location.hostname}${p}/frame`;
+  },
   selfTest() { return this._get("/selftest"); },
   // AI box
   aiObjects() { return this._get("/ai/objects"); },

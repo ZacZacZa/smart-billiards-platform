@@ -164,6 +164,21 @@ bool     captureSettledState();
 void     learnTableDistance();
 // calibration.cpp
 void     loadCalibration();
+uint16_t calibBallRadiusPx();
+int      calibBallColors(uint8_t* hs, uint8_t* ss, uint8_t* vs, int maxOut);
+bool     calibHomography(float* H9);
+const uint8_t* calibTableRgb();                 // /config/table.rgb565, cached
+bool     calibSetCorners(const float* px8, char* out, size_t outLen);
+// balltrack.cpp
+struct BallDetection {
+  uint8_t  x, y;          // centroid, 160x120 px
+  uint8_t  r;             // radius px
+  char     color[10];     // "yellow" etc, "unknown" when unsure
+  uint8_t  count;         // estimated balls in this blob (merged > 1)
+  float    xmm, ymm;      // table mm (valid only when homography calibrated)
+};
+int      balltrackExtract(const uint8_t* rgb565, const uint8_t* baseRgb565,
+                          BallDetection* out, int maxOut);
 // http_api.cpp
 void     startHttpServers();
 // espnow_relay.cpp

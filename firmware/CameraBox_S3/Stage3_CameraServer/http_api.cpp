@@ -246,6 +246,13 @@ static esp_err_t hStateLatest(httpd_req_t* req) {
     xSemaphoreGive(stateMux);
   }
   if (!url[0]) return sendJson(req, "{\"error\":\"no state captured yet\"}", 404);
+  // ?json=1 → the ball-position sidecar instead of the JPEG
+  char q[16] = {0}, one[4] = {0};
+  if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+      httpd_query_key_value(q, "json", one, sizeof(one)) == ESP_OK && one[0] == '1') {
+    char* dot = strrchr(url, '.');
+    if (dot) strcpy(dot, ".json");
+  }
   return serveSdFile(req, url);
 }
 
@@ -435,6 +442,25 @@ static esp_err_t hCalibFinish(httpd_req_t* req) {
   static char buf[512]; bool ok = false;
   calibrateFinish(buf, sizeof(buf), &ok);
   return sendJson(req, buf, ok ? 200 : 400);
+}
+static esp_err_t hCalibCorners(httpd_req_t* req) {
+  char body[256];
+  readBody(req, body, sizeof(body));
+  // naive parse: "corners":[x0,y0,x1,y1,x2,y2,x3,y3]
+  const char* p = strstr(body, "\"corners\":[");
+  if (!p) return sendJson(req, "{\"ok\":false,\"error\":\"corners array required\"}", 400);
+  p += 11;
+  float px[8];
+  for (int i = 0; i < 8; i++) {
+    char* end;
+    px[i] = strtof(p, &end);
+    if (end == p) return sendJson(req, "{\"ok\":false,\"error\":\"need exactly 8 numbers\"}", 400);
+    p = end;
+    while (*p == ',' || *p == ' ') p++;
+  }
+  static char out[160];
+  bool ok = calibSetCorners(px, out, sizeof(out));
+  return sendJson(req, out, ok ? 200 : 400);
 }
 static esp_err_t hSelfTest(httpd_req_t* req) {
   static char buf[768];
@@ -692,6 +718,7 @@ void startHttpServers() {
     reg(api, "/calibrate/start",   HTTP_POST, hCalibStart);
     reg(api, "/calibrate/ball",    HTTP_POST, hCalibBall);
     reg(api, "/calibrate/finish",  HTTP_POST, hCalibFinish);
+    reg(api, "/calibrate/corners", HTTP_POST, hCalibCorners);
     reg(api, "/selftest",          HTTP_GET,  hSelfTest);
     // escape mode (companion)
     reg(api, "/escape/enroll",     HTTP_POST,   hEscEnroll);

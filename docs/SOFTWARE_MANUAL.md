@@ -161,6 +161,8 @@ Every table is different: cloth color, mount height (ball size in pixels), light
 
 Re-run calibration after moving the box to a different table or changing its height. Run **self-test** (same screen) any time to verify every subsystem Stage 3 depends on: both camera modes, SD read/write, ToF, IMU, OLED, amp, PSRAM.
 
+4. **Table corners (optional)**: after Finish, the wizard offers step 4: tap the 4 table corners on the photo (top-left, top-right, bottom-right, bottom-left). This unlocks **ball tracking with real positions**: every captured state gets colored dots on the photo in History (ball colors + positions), plus a **Table view** toggle showing the layout top-down on a table diagram with real millimeter coordinates. Without corners, dots still appear but only in photo pixels.
+
 ### 3.3 Mount warnings
 
 If the box is tilted more than ~10° or the laser distance is outside 300–2500 mm, the LED ring pulses red, the OLED shows `CHECK MOUNT!`, the app shows a red banner, and captures pause. Re-clamp, then tap **Recalibrate** (banner or Settings).
@@ -212,7 +214,7 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/shots/<game>/<file>` | GET | Captured JPEG |
 | `/stream` (port 81) | GET | MJPEG multipart stream (VGA ~10 fps) |
 | `/telemetry` | GET | Active mode (`billiards`/`companion`), FSM state, mount/ToF/IMU, battery, score, place status |
-| `/state/latest` | GET | Latest settled-state JPEG |
+| `/state/latest` | GET | Latest settled-state JPEG (`?json=1` → ball-position sidecar) |
 | `/history` | GET | Games list |
 | `/history?game=<id>` | GET | States of one game |
 | `/events` | GET | Drain pending events (remote keys, place locks, captures) |
@@ -225,6 +227,7 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/calibrate/start` | POST | Calibration step 1: mount check + baseline + cloth sample (empty table) |
 | `/calibrate/ball` | POST | Calibration step 2: measure one centered ball (repeatable) |
 | `/calibrate/finish` | POST | Calibration step 3: derive thresholds, lock exposure, save `/config/calib.json` |
+| `/calibrate/corners` | POST | Calibration step 4 (optional): `{corners:[x0,y0,…,x3,y3]}` (160×120 px, TL TR BR BL) → homography px→mm |
 | `/selftest` | GET | Stage 3 readiness check per subsystem |
 | `/frame` | GET | Single VGA JPEG (legacy Python tracker endpoint) |
 | `/escape/enroll` | POST | COMPANION only: `{name, timeout_ms?}` → enroll the held object, returns `{id, name, hue, area}` |
@@ -288,4 +291,4 @@ python3 scripts/apply_manual_branding.py
 - **Escape Game / Companion mode** (landed, pending first compile + hardware): COMPANION boot mode runs the full escape box firmware (`escape.cpp` + `recognize.cpp`): object enrollment, camera judging, LED ring and spoken feedback, `/escape/*` endpoints, ESP-NOW `escape_protocol.h` link to the Stage 4 Remote sketch. Guide: `docs/ESCAPE_GAME.md`. Remaining: Arduino IDE compile pass, on-hardware tuning of the recognition thresholds (validated in the mock).
 - **AI Object Recognition Box** (landed, pending first compile + hardware): AI BOX boot mode, fully offline teach-and-recognize (`ai_recognition.cpp`, `/ai/*` endpoints, web app AI panel). Tier 2 TFLite imagenet = documented stub (`scripts/fetch_models.sh`).
 - **Stage 3 Score Remote** (landed, pending first compile + hardware): `firmware/Remote_C6/Stage3_Score_Remote/` — OLED scoreboard + score buttons with box-side scoring (see 3.5).
-- **Real ball tracking**: per-ball positions, pocket detection, 4-corner homography warp (math already prototyped in `vision/billiards_tracker.py`).
+- **Real ball tracking** (basis landed, pending first compile + hardware): every captured state gets per-ball positions + colors on-box (`balltrack.cpp`, sidecar `state_XXXX.json`, History dots + top-down Table view, optional 4-corner homography for real mm). Remaining: split merged blobs into individual balls, pocket detection, real-table tuning.

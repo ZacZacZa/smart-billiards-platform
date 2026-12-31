@@ -29,13 +29,20 @@
 #include <esp_camera.h>
 #include <math.h>
 #include "shared.h"
+#include "homography_logic.h"
 
 void learnTableDistance();  // camera_fsm.cpp
 void camSetGrayMode();      // camera_fsm.cpp (call with camMux held)
 
-#define CALIB_PATH    "/config/calib.json"
-#define BASELINE_PATH "/config/baseline.gray"
+#define CALIB_PATH     "/config/calib.json"
+#define BASELINE_PATH  "/config/baseline.gray"
+#define TABLE_RGB_PATH "/config/table.rgb565"
 #define MAX_BALL_SAMPLES 8
+
+// standard pool table playing area (mm) — 7-foot table, matches
+// TABLE_WIDTH_MM/TABLE_HEIGHT_MM in vision/billiards_tracker.py
+#define TABLE_W_MM 1930.0f
+#define TABLE_H_MM 1000.0f
 
 struct Calibration {
   bool     valid = false;
@@ -51,10 +58,47 @@ struct Calibration {
   uint16_t motionThresh = 60;
   bool     exposureLocked = false;
   uint16_t aecValue = 0;
+  // table corners (px, 160x120, order TL TR BR BL) + homography to table mm
+  bool     homographyValid = false;
+  float    cornersPx[8] = {0};
+  float    H[9] = {0};
 };
 
 static Calibration g_calib;
 static uint8_t*    baseline = nullptr;   // GRAY_LEN bytes, ps_malloc
+static uint8_t*    tableRgb = nullptr;   // cached /config/table.rgb565 (color baseline)
+
+// persist everything (calibrateFinish + corner setting both use this)
+// call with sdMux HELD
+static void calibSaveFile() {
+  uint16_t r[MAX_BALL_SAMPLES];
+  memcpy(r, g_calib.ballRadiusPx, g_calib.ballCount * sizeof(uint16_t));
+  for (int i = 1; i < g_calib.ballCount; i++) {
+    uint16_t v = r[i]; int j = i - 1;
+    while (j >= 0 && r[j] > v) { r[j + 1] = r[j]; j--; }
+    r[j + 1] = v;
+  }
+  uint16_t radius = g_calib.ballCount ? r[g_calib.ballCount / 2] : 0;
+  File f = SD.open(CALIB_PATH, FILE_WRITE);
+  if (!f) return;
+  f.printf("{\"version\":2,\"table_dist_mm\":%u,\"tilt_deg\":%.1f,"
+           "\"cloth\":{\"h\":%u,\"s\":%u,\"v\":%u,\"luma\":%u},"
+           "\"ball_radius_px\":%u,\"ball_area_px\":%lu,\"balls_sampled\":%u,"
+           "\"motion_thresh\":%u,\"exposure_locked\":%s,\"aec_value\":%u,",
+           g_calib.tableDistMm, g_calib.tiltDeg,
+           g_calib.clothH, g_calib.clothS, g_calib.clothV, g_calib.lumaMean,
+           radius, (unsigned long)(PI * radius * radius), g_calib.ballCount,
+           g_calib.motionThresh, g_calib.exposureLocked ? "true" : "false",
+           g_calib.aecValue);
+  f.print("\"ball_colors\":[");
+  for (int i = 0; i < g_calib.ballCount; i++)
+    f.printf("%s[%u,%u,%u]", i ? "," : "", g_calib.ballH[i], g_calib.ballS[i], g_calib.ballV[i]);
+  f.print("],\"corners\":[");
+  for (int i = 0; i < 8; i++)
+    f.printf("%s%.1f", i ? "," : "", g_calib.cornersPx[i]);
+  f.printf("],\"homography\":%s}\n", g_calib.homographyValid ? "true" : "false");
+  f.close();
+}
 
 // ── COLOR HELPERS ─────────────────────────────────────────────────────────────
 static void rgbToHsv(uint8_t r, uint8_t g, uint8_t b, uint8_t* h, uint8_t* s, uint8_t* v) {
@@ -166,12 +210,20 @@ bool calibrateStart(char* out, size_t outLen, bool* ok) {
     free(acc32);
   }
 
-  // cloth color: color frame, mean over center 60% (felt area, avoid rails)
+  // cloth color: color frame, mean over center 60% (felt area, avoid rails).
+  // The same frame is ALSO saved as the empty-table color baseline used by
+  // ball tracking (/config/table.rgb565) — the table is guaranteed empty here.
   camera_fb_t* cf = grabColor();
   if (cf && cf->format == PIXFORMAT_RGB565 && cf->len >= GRAY_LEN * 2) {
     uint8_t r, g, b;
     rgb565RegionMean(cf->buf, GRAY_W / 5, GRAY_H / 5, GRAY_W * 4 / 5, GRAY_H * 4 / 5, &r, &g, &b);
     rgbToHsv(r, g, b, &g_calib.clothH, &g_calib.clothS, &g_calib.clothV);
+    if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(500)) == pdTRUE) {
+      SD.mkdir("/config");
+      File tf = SD.open(TABLE_RGB_PATH, FILE_WRITE);
+      if (tf) { tf.write(cf->buf, GRAY_LEN * 2); tf.close(); }
+      xSemaphoreGive(sdMux);
+    }
   }
   if (cf) esp_camera_fb_return(cf);
   camSetGrayMode();
@@ -390,18 +442,7 @@ bool calibrateFinish(char* out, size_t outLen, bool* ok) {
   // persist
   if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(500)) == pdTRUE) {
     SD.mkdir("/config");
-    File f = SD.open(CALIB_PATH, FILE_WRITE);
-    if (f) {
-      f.printf("{\"version\":1,\"table_dist_mm\":%u,\"tilt_deg\":%.1f,"
-               "\"cloth\":{\"h\":%u,\"s\":%u,\"v\":%u,\"luma\":%u},"
-               "\"ball_radius_px\":%u,\"ball_area_px\":%lu,\"balls_sampled\":%u,"
-               "\"motion_thresh\":%u,\"exposure_locked\":true,\"aec_value\":%u}\n",
-               g_calib.tableDistMm, g_calib.tiltDeg,
-               g_calib.clothH, g_calib.clothS, g_calib.clothV, g_calib.lumaMean,
-               radius, (unsigned long)area, g_calib.ballCount,
-               g_calib.motionThresh, g_calib.aecValue);
-      f.close();
-    }
+    calibSaveFile();
     File bf = SD.open(BASELINE_PATH, FILE_WRITE);
     if (bf) { bf.write(baseline, GRAY_LEN); bf.close(); }
     xSemaphoreGive(sdMux);
@@ -421,7 +462,7 @@ void loadCalibration() {
   if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(1000)) != pdTRUE) return;
   File f = SD.open(CALIB_PATH, FILE_READ);
   if (!f) { xSemaphoreGive(sdMux); return; }
-  char buf[384];
+  char buf[768];
   size_t n = f.read((uint8_t*)buf, sizeof(buf) - 1);
   f.close();
   buf[n] = 0;
@@ -434,6 +475,45 @@ void loadCalibration() {
   if ((p = strstr(buf, "\"aec_value\":")))     g_calib.aecValue     = (uint16_t)atoi(p + 12);
   g_calib.exposureLocked = strstr(buf, "\"exposure_locked\":true") != NULL;
   g_calib.valid = g_calib.motionThresh > 0;
+
+  // ball color samples: [[h,s,v],...]
+  if ((p = strstr(buf, "\"ball_colors\":["))) {
+    p += 15;
+    g_calib.ballCount = 0;
+    while (*p && *p != ']' && g_calib.ballCount < MAX_BALL_SAMPLES) {
+      while (*p && *p != '[' && *p != ']') p++;
+      if (*p != '[') break;
+      p++;
+      uint8_t i = g_calib.ballCount;
+      g_calib.ballH[i] = (uint8_t)atoi(p);
+      while (*p && *p != ',') p++; p++;
+      g_calib.ballS[i] = (uint8_t)atoi(p);
+      while (*p && *p != ',') p++; p++;
+      g_calib.ballV[i] = (uint8_t)atoi(p);
+      g_calib.ballCount++;
+      while (*p && *p != ']') p++;
+    }
+  }
+  // table corners + homography flag → recompute H
+  bool cornersOk = false;
+  if ((p = strstr(buf, "\"corners\":["))) {
+    p += 11;
+    cornersOk = true;
+    for (int i = 0; i < 8 && cornersOk; i++) {
+      char* end;
+      g_calib.cornersPx[i] = strtof(p, &end);
+      if (end == p) cornersOk = false;
+      p = end;
+      while (*p == ',' || *p == ' ') p++;
+    }
+  }
+  g_calib.homographyValid = cornersOk &&
+                            strstr(buf, "\"homography\":true") != NULL;
+  if (g_calib.homographyValid) {
+    static const float dst[8] = {0, 0, TABLE_W_MM, 0,
+                                 TABLE_W_MM, TABLE_H_MM, 0, TABLE_H_MM};
+    g_calib.homographyValid = homographyCompute(g_calib.cornersPx, dst, g_calib.H);
+  }
 
   if (g_calib.valid) {
     g_settings.motionThresh = g_calib.motionThresh;
@@ -522,4 +602,65 @@ bool selfTest(char* out, size_t outLen) {
     (unsigned long)freePsram,
     g_calib.valid ? "true" : "false");
   return pass;
+}
+
+// ── BALL-TRACKING EXPORTS (used by balltrack.cpp) ─────────────────────────────
+uint16_t calibBallRadiusPx() {
+  if (!g_calib.ballCount) return 0;
+  uint16_t r[MAX_BALL_SAMPLES];
+  memcpy(r, g_calib.ballRadiusPx, g_calib.ballCount * sizeof(uint16_t));
+  for (int i = 1; i < g_calib.ballCount; i++) {
+    uint16_t v = r[i]; int j = i - 1;
+    while (j >= 0 && r[j] > v) { r[j + 1] = r[j]; j--; }
+    r[j + 1] = v;
+  }
+  return r[g_calib.ballCount / 2];
+}
+
+int calibBallColors(uint8_t* hs, uint8_t* ss, uint8_t* vs, int maxOut) {
+  int n = g_calib.ballCount < maxOut ? g_calib.ballCount : maxOut;
+  for (int i = 0; i < n; i++) { hs[i] = g_calib.ballH[i]; ss[i] = g_calib.ballS[i]; vs[i] = g_calib.ballV[i]; }
+  return n;
+}
+
+bool calibHomography(float* H9) {
+  if (!g_calib.homographyValid) return false;
+  memcpy(H9, g_calib.H, 9 * sizeof(float));
+  return true;
+}
+
+// empty-table color baseline for ball detection (cached after first read)
+const uint8_t* calibTableRgb() {
+  if (!sdOk) return nullptr;
+  if (!tableRgb) tableRgb = (uint8_t*)ps_malloc(GRAY_LEN * 2);
+  if (!tableRgb) return nullptr;
+  static bool loaded = false;
+  if (!loaded) {
+    if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(1000)) != pdTRUE) return nullptr;
+    File f = SD.open(TABLE_RGB_PATH, FILE_READ);
+    if (f && f.size() >= GRAY_LEN * 2) {
+      loaded = f.read(tableRgb, GRAY_LEN * 2) == GRAY_LEN * 2;
+    }
+    if (f) f.close();
+    xSemaphoreGive(sdMux);
+  }
+  return loaded ? tableRgb : nullptr;
+}
+
+// POST /calibrate/corners {"corners":[x0,y0,...,x3,y3]} (160x120 px, TL TR BR BL)
+bool calibSetCorners(const float* px8, char* out, size_t outLen) {
+  memcpy(g_calib.cornersPx, px8, 8 * sizeof(float));
+  static const float dst[8] = {0, 0, TABLE_W_MM, 0,
+                               TABLE_W_MM, TABLE_H_MM, 0, TABLE_H_MM};
+  g_calib.homographyValid = homographyCompute(g_calib.cornersPx, dst, g_calib.H);
+  if (!g_calib.homographyValid) {
+    snprintf(out, outLen, "{\"ok\":false,\"error\":\"corners are degenerate (collinear or duplicated)\"}");
+    return false;
+  }
+  if (xSemaphoreTake(sdMux, pdMS_TO_TICKS(500)) == pdTRUE) {
+    calibSaveFile();
+    xSemaphoreGive(sdMux);
+  }
+  snprintf(out, outLen, "{\"ok\":true,\"step\":4,\"homography\":true}");
+  return true;
 }

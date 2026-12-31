@@ -119,6 +119,35 @@ ESC_COLOR_RANGES = {
     "purple": [(131, 165)],
 }
 
+
+def ball_color_name(bgr):
+    """BGR tuple → color name. Mirrors btColorName() in balltrack.cpp."""
+    b, g, r = (int(c) for c in bgr[:3])
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    v = mx
+    s = 0 if mx == 0 else round(d / mx * 255)
+    if d == 0:
+        h = -1
+    else:
+        if mx == r:
+            hue = 60 * (((g - b) / d) % 6)
+        elif mx == g:
+            hue = 60 * ((b - r) / d + 2)
+        else:
+            hue = 60 * ((r - g) / d + 4)
+        h = int(hue / 2) % 180
+    if v < 60:
+        return "black"
+    if s < 45:
+        return "white" if v > 150 else "gray"
+    if h < 0:
+        return "unknown"
+    for name, ranges in ESC_COLOR_RANGES.items():
+        if any(lo <= h <= hi for lo, hi in ranges):
+            return name
+    return "pink"
+
 ESCAPE_DB_DIR = os.path.join(DATA_DIR, "escape")
 ESCAPE_DB_PATH = os.path.join(ESCAPE_DB_DIR, "objects.jsonl")
 AI_DB_DIR = os.path.join(DATA_DIR, "ai")
@@ -357,6 +386,9 @@ class BoxState:
         self.game = None               # {"id","started","p1","p2"}
         self.state_counter = 0
         self.latest_state_url = None
+        # table corners for the mm map (full-res TL TR BR BL; default = the felt
+        # rect). POST /calibrate/corners updates them (160x120 coords, x4 here).
+        self.table_corners = [(40, 40), (600, 40), (600, 440), (40, 440)]
 
         self.place = {"active": False, "target": None, "target_gray": None, "diff": 0.0, "locked": False}
         self.events = []               # simulated remote keypresses etc.
@@ -465,13 +497,31 @@ class BoxState:
         if ok:
             with open(os.path.join(gdir, fname), "wb") as f:
                 f.write(jpg.tobytes())
+        # ball sidecar (firmware detects on-device; the mock knows ground truth).
+        # coords are 160x120 like the box; mm via a linear map inside the corner rect
+        corners = self.table_corners   # full-res TL TR BR BL
+        (x0, y0) = corners[0]          # TL
+        (x1, _)  = corners[1]          # TR
+        (_,  y1) = corners[3]          # BL
+        wmm, hmm = 1930.0, 1000.0
+        balls = []
+        if self.synthetic:
+            for bx, by, br, bgr in self.scene.balls:
+                xmm = (bx - x0) / max(1.0, (x1 - x0)) * wmm
+                ymm = (by - y0) / max(1.0, (y1 - y0)) * hmm
+                balls.append({"x": round(bx / 4), "y": round(by / 4),
+                              "r": round(br / 4), "color": ball_color_name(bgr),
+                              "count": 1, "xmm": round(xmm), "ymm": round(ymm)})
         entry = {"file": fname, "epoch": time.time(),
                  "url": f"/shots/{g['id']}/{fname}"}
+        sidecar = {"file": fname, "balls": balls}
+        with open(os.path.join(gdir, fname.replace(".jpg", ".json")), "w") as f:
+            json.dump(sidecar, f)
         with open(os.path.join(LOGS_DIR, f"{g['id']}.jsonl"), "a") as f:
-            f.write(json.dumps({"type": "state", **entry}) + "\n")
+            f.write(json.dumps({"type": "state", **entry, "balls": balls}) + "\n")
         with self.lock:
             self.latest_state_url = entry["url"]
-        print(f"[mock] captured {entry['url']}")
+        print(f"[mock] captured {entry['url']} ({len(balls)} balls)")
 
     def update_place(self, gray):
         with self.lock:
@@ -770,7 +820,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/state/latest":
             if not BOX.latest_state_url:
                 return self._send(404, b"no state captured yet")
-            return self._serve_shot(BOX.latest_state_url)
+            url = BOX.latest_state_url
+            if q.get("json", [""])[0] == "1":   # ball-position sidecar
+                url = url.replace(".jpg", ".json")
+            return self._serve_shot(url)
         if path == "/history":
             game = q.get("game", [None])[0]
             return self._history(game)
@@ -835,7 +888,8 @@ class Handler(BaseHTTPRequestHandler):
         safe = os.path.normpath(os.path.join(SHOTS_DIR, rel))
         if not safe.startswith(SHOTS_DIR):
             return self._send(403, b"forbidden")
-        self._serve_file(safe, "image/jpeg")
+        ctype = "application/json" if safe.endswith(".json") else "image/jpeg"
+        self._serve_file(safe, ctype)
 
     def _static(self, path):
         if path == "/":
@@ -1141,6 +1195,16 @@ class Handler(BaseHTTPRequestHandler):
                                "applied": {"motion_thresh": thresh, "ball_radius_px": radius,
                                            "exposure_locked": True, "aec_value": 300},
                                "saved": "mockdata/calib.json"})
+
+        if u.path == "/calibrate/corners":
+            corners = body.get("corners")
+            if not isinstance(corners, list) or len(corners) != 8:
+                return self._json({"ok": False, "error": "need exactly 8 numbers (4 corners x,y)"}, 400)
+            pts = [(float(corners[i]), float(corners[i + 1])) for i in range(0, 8, 2)]
+            with BOX.lock:
+                BOX.table_corners = [(x * 4, y * 4) for x, y in pts]  # 160x120 → full-res
+            print(f"[mock] table corners set: {pts}")
+            return self._json({"ok": True, "step": 4, "homography": True})
 
         return self._send(404, b"unknown endpoint")
 
