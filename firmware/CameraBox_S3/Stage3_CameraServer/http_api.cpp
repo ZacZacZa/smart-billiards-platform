@@ -172,6 +172,17 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
   } else {
     snprintf(escPart + escN, sizeof(escPart) - escN, "\"objects\":[]}");
   }
+  // ai block (mock parity): populated in APP_AIBOX mode
+  char aiPart[220];
+  if (g_appMode == APP_AIBOX) {
+    snprintf(aiPart, sizeof(aiPart),
+      "{\"objects\":%u,\"label\":\"%s\",\"color\":\"%s\",\"confidence\":%.3f,"
+      "\"found\":%s,\"busy\":%s}",
+      s.aiObjectCount, s.aiLabel, s.aiColor, s.aiConf / 255.0f,
+      s.aiFound ? "true" : "false", s.aiBusy ? "true" : "false");
+  } else {
+    strcpy(aiPart, "{\"objects\":0,\"label\":\"\",\"color\":\"\",\"confidence\":0,\"found\":false,\"busy\":false}");
+  }
   snprintf(json, sizeof(json),
     "{\"fw\":\"stage3-box\",\"mode\":\"%s\",\"fsm\":\"%s\",\"states_captured\":%u,"
     "\"latest_state\":\"%s\","
@@ -181,6 +192,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     "\"battery\":{\"pct\":%u,\"v_mv\":%u,\"est\":true},"
     "\"place\":{\"active\":%s,\"target\":\"%s\",\"diff\":%.3f,\"locked\":%s},"
     "\"escape\":%s,"
+    "\"ai\":%s,"
     "\"game\":%s}",
     appName(g_appMode), fsmName(s.fsm), s.statesCaptured, s.latestStateUrl,
     -s.tiltDeg, s.flatOk ? "true" : "false",
@@ -190,6 +202,7 @@ static esp_err_t hTelemetry(httpd_req_t* req) {
     s.placeActive ? "true" : "false", s.placeTargetUrl, s.placeDiff,
     s.placeLocked ? "true" : "false",
     escPart,
+    aiPart,
     gamePart);
   return sendJson(req, json);
 }
@@ -199,9 +212,9 @@ static esp_err_t hFrame(httpd_req_t* req) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_send(req, "no camera", HTTPD_RESP_USE_STRLEN);
   }
-  // companion mode: the escape judge owns the sensor (RGB565 QQVGA)
-  if (g_appMode == APP_COMPANION)
-    return sendJson(req, "{\"error\":\"frame disabled in companion mode\"}", 400);
+  // companion/ai modes: the recognition pipeline owns the sensor (RGB565 QQVGA)
+  if (g_appMode == APP_COMPANION || g_appMode == APP_AIBOX)
+    return sendJson(req, "{\"error\":\"frame disabled in this mode\"}", 400);
   if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) {
     g_state.camMode = CAM_STREAM;
     xSemaphoreGive(stateMux);
@@ -435,9 +448,9 @@ static esp_err_t hStream(httpd_req_t* req) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_send(req, "no camera", HTTPD_RESP_USE_STRLEN);
   }
-  // companion mode: the escape judge owns the sensor (RGB565 QQVGA)
-  if (g_appMode == APP_COMPANION)
-    return sendJson(req, "{\"error\":\"stream disabled in companion mode\"}", 400);
+  // companion/ai modes: the recognition pipeline owns the sensor (RGB565 QQVGA)
+  if (g_appMode == APP_COMPANION || g_appMode == APP_AIBOX)
+    return sendJson(req, "{\"error\":\"stream disabled in this mode\"}", 400);
   httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=frame");
   httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
   cors(req);
@@ -588,6 +601,65 @@ static esp_err_t hEscBaseline(httpd_req_t* req) {
   return sendJson(req, ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 400);
 }
 
+// ── AI BOX MODE (APP_AIBOX) — mirrors the mock's /ai/* endpoints ─────────────
+static bool aiModeGuard(httpd_req_t* req) {
+  if (g_appMode == APP_AIBOX) return true;
+  sendJson(req, "{\"ok\":false,\"error\":\"ai box mode not active (boot menu: AI BOX)\"}", 400);
+  return false;
+}
+
+static esp_err_t hAiEnroll(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  char body[256], name[24] = "";
+  readBody(req, body, sizeof(body));
+  if (!jsonFindStr(body, "name", name, sizeof(name)) || !name[0])
+    return sendJson(req, "{\"ok\":false,\"error\":\"name required\"}", 400);
+  static char out[192];
+  bool ok = aiEnrollSync(name, out, sizeof(out));
+  return sendJson(req, out, ok ? 200 : 400);
+}
+
+static esp_err_t hAiObjects(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  static char out[2600];   // 24 objects x ~70 chars + headroom
+  aiObjectsJson(out, sizeof(out));
+  return sendJson(req, out);
+}
+
+static esp_err_t hAiObjectDelete(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  const char* slash = strrchr(req->uri, '/');
+  int id = slash ? atoi(slash + 1) : -1;
+  if (id >= 0 && aiDeleteObject(id)) return sendJson(req, "{\"ok\":true}");
+  return sendJson(req, "{\"ok\":false,\"error\":\"not found\"}", 404);
+}
+
+static esp_err_t hAiRecognize(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  if (!aiRecognizeArm())
+    return sendJson(req, "{\"ok\":false,\"status\":\"busy\"}", 409);
+  return sendJson(req, "{\"ok\":true,\"status\":\"pending\"}");
+}
+
+static esp_err_t hAiRecognizeGet(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  SharedState s;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(50)) == pdTRUE) { s = g_state; xSemaphoreGive(stateMux); }
+  else memset(&s, 0, sizeof(s));
+  char json[256];
+  snprintf(json, sizeof(json),
+           "{\"status\":\"%s\",\"label\":\"%s\",\"color\":\"%s\",\"confidence\":%.3f,\"found\":%s}",
+           s.aiBusy ? "pending" : "done", s.aiLabel, s.aiColor, s.aiConf / 255.0f,
+           s.aiFound ? "true" : "false");
+  return sendJson(req, json);
+}
+
+static esp_err_t hAiBaseline(httpd_req_t* req) {
+  if (!aiModeGuard(req)) return ESP_OK;
+  bool ok = aiRecaptureBaseline();
+  return sendJson(req, ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 400);
+}
+
 // ── SERVER SETUP ──────────────────────────────────────────────────────────────
 static void reg(httpd_handle_t srv, const char* uri, httpd_method_t m, esp_err_t (*h)(httpd_req_t*)) {
   httpd_uri_t u = {};
@@ -629,6 +701,12 @@ void startHttpServers() {
     reg(api, "/escape/verify",     HTTP_GET,    hEscVerifyGet);
     reg(api, "/escape/ring",       HTTP_POST,   hEscRing);
     reg(api, "/escape/baseline",   HTTP_POST,   hEscBaseline);
+    reg(api, "/ai/enroll",         HTTP_POST,   hAiEnroll);
+    reg(api, "/ai/objects",        HTTP_GET,    hAiObjects);
+    reg(api, "/ai/objects/*",      HTTP_DELETE, hAiObjectDelete);
+    reg(api, "/ai/recognize",      HTTP_POST,   hAiRecognize);
+    reg(api, "/ai/recognize",      HTTP_GET,    hAiRecognizeGet);
+    reg(api, "/ai/baseline",       HTTP_POST,   hAiBaseline);
     reg(api, "/*",                 HTTP_GET,  hStatic);  // wildcard LAST
     Serial.printf("[OK] HTTP API on port %d\n", HTTP_PORT_API);
   }

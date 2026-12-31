@@ -341,6 +341,20 @@ void setup() {
     return;
   }
 
+  if (mode == APP_AIBOX) {
+    // AI Object Recognition Box: WiFi AP + /ai/* API + offline recognition.
+    // No billiards capture FSM, no escape ESP-NOW packets in this mode.
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
+    Serial.printf("[OK] AP %s  ip=%s (aibox)\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+    initEspNow();
+    startHttpServers();
+    aiInit();
+    if (ampOk) { playToneHz(587.3f, 80); delay(30); playToneHz(880.0f, 80); delay(30); playToneHz(1174.7f, 130); }
+    strncpy(statusLine, "ai box ready", sizeof(statusLine));
+    return;
+  }
+
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
   Serial.printf("[OK] AP %s  ip=%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
@@ -411,6 +425,56 @@ void companionLoop() {
   delay(40);       // fast tick so ring animations stay smooth
 }
 
+// ── AI BOX MODE LOOP (object recognition box) ─────────────────────────────────
+void drawAiHud() {
+  if (!oledOk) return;
+  SharedState s;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(10)) == pdTRUE) { s = g_state; xSemaphoreGive(stateMux); }
+  else return;
+  if (xSemaphoreTake(wireMux, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_7x14B_tr);
+  u8g2.drawStr(22, 13, "AI BOX MODE");
+  u8g2.drawHLine(0, 17, 128);
+  u8g2.setFont(u8g2_font_6x10_tf);
+  char line[40];
+  snprintf(line, sizeof(line), "taught objects: %u  bat %u%%", s.aiObjectCount, s.batteryPct);
+  u8g2.drawStr(0, 31, line);
+  if (s.aiBusy) {
+    u8g2.drawStr(0, 44, "looking...");
+  } else if (s.aiLabel[0]) {
+    snprintf(line, sizeof(line), "saw: %s (%u%%)", s.aiLabel, (s.aiConf * 100) / 255);
+    u8g2.drawStr(0, 44, line);
+  } else if (s.aiColor[0]) {
+    snprintf(line, sizeof(line), "unknown (%s)", s.aiColor);
+    u8g2.drawStr(0, 44, line);
+  } else {
+    u8g2.drawStr(0, 44, "show me an object...");
+  }
+  u8g2.drawStr(0, 57, "btn = identify | 3s = menu");
+  u8g2.sendBuffer();
+  xSemaphoreGive(wireMux);
+}
+
+void aiLoop() {
+  // battery estimate (same as the other loops)
+  uint32_t upMin = (millis() - bootMs) / 60000;
+  uint8_t pct = upMin >= 570 ? 5 : 100 - (upMin * 95) / 570;
+  if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(5)) == pdTRUE) {
+    g_state.batteryPct = pct;
+    xSemaphoreGive(stateMux);
+  }
+
+  aiTick();      // button + ToF triggers, recognition, ring, heartbeat
+
+  static uint32_t lastHud = 0;
+  if (millis() - lastHud > 500) {
+    lastHud = millis();
+    drawAiHud();
+  }
+  delay(40);
+}
+
 void loop() {
   // hold the side button ~3 s → reboot back to the boot mode menu
   static uint32_t btnHoldSince = 0;
@@ -428,6 +492,11 @@ void loop() {
 
   if (g_appMode == APP_COMPANION) {
     companionLoop();
+    return;
+  }
+
+  if (g_appMode == APP_AIBOX) {
+    aiLoop();
     return;
   }
 

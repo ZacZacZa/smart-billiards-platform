@@ -261,3 +261,29 @@ input[type="range"] { flex: 1; accent-color: var(--accent); }
 
 .empty-msg { color: var(--text-dim); text-align: center; margin-top: 40px; font-size: 14px; }
 .back-link { color: var(--accent); font-size: 14px; margin-bottom: 10px; display: inline-block; cursor: pointer; }
+
+/* AI box mode */
+.ai-panel { display: flex; flex-direction: column; gap: 10px; }
+.ai-result {
+  background: var(--rail);
+  border: 1px solid #1d5c38;
+  border-radius: 10px;
+  padding: 18px 14px;
+  font-size: 17px;
+  text-align: center;
+  min-height: 24px;
+}
+.ai-result b { color: var(--accent); }
+.ai-obj {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--rail);
+  border: 1px solid #1d5c38;
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.ai-obj .del { color: var(--text-dim); cursor: pointer; padding: 0 4px; }
+.ai-obj .del:active { color: #f87171; }

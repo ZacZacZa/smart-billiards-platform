@@ -87,6 +87,13 @@ const DemoAPI = {
                        oled_ok: true, amp_ok: true, free_psram: 8000000,
                        calibration_loaded: true } };
   },
+  // AI box (demo stubs)
+  async aiObjects() { return { objects: [{ id: 1, name: "spoon", hue: 15, area: 1434 }] }; },
+  async aiRecognize() { return { ok: true, label: "spoon", color: "orange", confidence: 0.9, found: true }; },
+  async aiRecognizeStatus() { return { status: "done", label: "spoon", color: "orange", confidence: 0.9, found: true }; },
+  async aiEnroll() { return { ok: true, status: "ok", id: 2, hue: 100, area: 1400, demo: true }; },
+  async aiDelete() { return { ok: true }; },
+  async aiBaseline() { return { ok: true }; },
 };
 
 const HardwareAPI = {
@@ -128,6 +135,13 @@ const HardwareAPI = {
   calibrateBall() { return this._post("/calibrate/ball"); },
   calibrateFinish() { return this._post("/calibrate/finish"); },
   selfTest() { return this._get("/selftest"); },
+  // AI box
+  aiObjects() { return this._get("/ai/objects"); },
+  aiRecognize() { return this._post("/ai/recognize"); },
+  aiRecognizeStatus() { return this._get("/ai/recognize"); },
+  aiEnroll(name) { return this._post("/ai/enroll", { name }); },
+  aiDelete(id) { return fetch(`/ai/objects/${id}`, { method: "DELETE" }).then(r => r.json()); },
+  aiBaseline() { return this._post("/ai/baseline"); },
 };
 
 async function detectAPI() {

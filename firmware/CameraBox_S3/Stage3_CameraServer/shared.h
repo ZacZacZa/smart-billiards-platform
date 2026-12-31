@@ -64,10 +64,11 @@ inline const char* fsmName(FsmState s) {
 enum CamMode : uint8_t { CAM_GRAY, CAM_STREAM, CAM_HIRES };
 
 // ── APP MODES (chosen on the boot menu with the side button) ─────────────────
-enum AppMode : uint8_t { APP_BILLIARDS, APP_COMPANION };
+enum AppMode : uint8_t { APP_BILLIARDS, APP_COMPANION, APP_AIBOX };
 inline const char* appName(AppMode m) {
   switch (m) {
     case APP_COMPANION: return "companion";
+    case APP_AIBOX:     return "aibox";
     default:            return "billiards";
   }
 }
@@ -106,6 +107,14 @@ struct SharedState {
   uint8_t  escRingPattern = ESC_RING_OFF;   // EscRingPattern
   uint8_t  escRingR = 0, escRingG = 0, escRingB = 0;
   uint8_t  escObjectCount = 0;
+
+  // ── AI recognition box mode (APP_AIBOX) ──
+  uint8_t  aiObjectCount = 0;
+  char     aiLabel[24] = "";      // last matched object name ("" = none yet)
+  char     aiColor[12] = "";      // dominant color name of last object seen
+  uint8_t  aiConf      = 0;       // 0-255
+  bool     aiFound     = false;   // last recognition matched an enrolled object
+  bool     aiBusy      = false;   // a recognition trigger is pending
 };
 
 // ── CROSS-FILE GLOBALS (defined in the .ino) ─────────────────────────────────
@@ -141,6 +150,14 @@ int      escapeObjectsJson(char* out, size_t outLen);
 bool     escapeDeleteObject(int id);
 bool     escapeRecaptureBaseline();
 void     escapeSetRing(uint8_t pattern, uint8_t r, uint8_t g, uint8_t b);
+// ai_recognition.cpp (APP_AIBOX mode)
+void     aiInit();                          // load object DB + baseline (setup, aibox)
+void     aiTick();                          // loop: triggers + recognition + ring/heartbeat
+bool     aiRecognizeArm();                  // start one recognition (button/API), false if busy
+bool     aiEnrollSync(const char* name, char* outJson, size_t outLen);
+int      aiObjectsJson(char* out, size_t outLen);
+bool     aiDeleteObject(int id);
+bool     aiRecaptureBaseline();
 // camera_fsm.cpp
 void     startFsmTask();
 bool     captureSettledState();

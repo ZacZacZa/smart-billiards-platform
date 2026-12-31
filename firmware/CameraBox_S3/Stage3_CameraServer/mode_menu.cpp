@@ -29,15 +29,16 @@ static const uint16_t LONGPRESS_MS     = 700;
 static const uint8_t  DEBOUNCE_MS      = 25;
 static const uint32_t MENU_TIMEOUT_MS  = 45000;  // no press at all → auto-boot
 
-static const char* const MODE_LABELS[2] = { "BILLIARD", "COMPANION" };
-static const char* const MODE_SUB[2]    = { "pool table recorder", "escape game box" };
+static const char* const MODE_LABELS[3] = { "BILLIARD", "COMPANION", "AI BOX" };
+static const char* const MODE_SUB[3]    = { "pool table recorder", "escape game box", "object recognition" };
 
 static bool btnDown() { return digitalRead(PIN_BTN) == LOW; }
 
 // ring color preview for the highlighted mode
 static void previewRing(AppMode sel) {
-  if (sel == APP_BILLIARDS) strip.fill(strip.Color(0, SAFE_LED_BRI, 0));
-  else                      strip.fill(strip.Color(0, SAFE_LED_BRI / 2, SAFE_LED_BRI));
+  if (sel == APP_BILLIARDS)      strip.fill(strip.Color(0, SAFE_LED_BRI, 0));
+  else if (sel == APP_COMPANION) strip.fill(strip.Color(0, SAFE_LED_BRI / 2, SAFE_LED_BRI));
+  else                           strip.fill(strip.Color(SAFE_LED_BRI / 2, 0, SAFE_LED_BRI));  // purple
   strip.show();
 }
 
@@ -54,27 +55,25 @@ static void drawMenu(AppMode sel) {
   u8g2.drawStr(22, 13, "MODE SELECT");
   u8g2.drawHLine(0, 17, 128);
 
-  for (uint8_t i = 0; i < 2; i++) {
-    uint8_t boxY  = 20 + i * 19;   // row boxes: 20-36, 39-55
-    uint8_t textY = boxY + 13;
+  // three rows at 15 px pitch: boxes 19-33, 34-48, 49-63 (no room for a hint
+  // line; the serial log and the manual carry the short/long press guidance)
+  for (uint8_t i = 0; i < 3; i++) {
+    uint8_t boxY  = 19 + i * 15;
+    uint8_t textY = boxY + 11;
     char line[24];
     snprintf(line, sizeof(line), "%u  %s", i + 1, MODE_LABELS[i]);
-    u8g2.setFont(u8g2_font_7x14_tr);
+    u8g2.setFont(u8g2_font_6x12_tf);
     if ((AppMode)i == sel) {
       u8g2.setDrawColor(1);
-      u8g2.drawBox(0, boxY, 128, 17);
+      u8g2.drawBox(0, boxY, 128, 14);
       u8g2.setDrawColor(0);
       u8g2.drawStr(4, textY, line);
-      u8g2.setFont(u8g2_font_5x8_tf);
-      u8g2.drawStr(112, textY - 4, "OK?");
       u8g2.setDrawColor(1);
     } else {
       u8g2.drawStr(4, textY, line);
     }
   }
 
-  u8g2.setFont(u8g2_font_5x8_tf);
-  u8g2.drawStr(19, 63, "short=next  long=OK");
   u8g2.sendBuffer();
   xSemaphoreGive(wireMux);
 }
@@ -125,7 +124,7 @@ AppMode runModeMenu() {
                     MODE_LABELS[sel]);
       return sel;
     }
-    sel = (sel == APP_BILLIARDS) ? APP_COMPANION : APP_BILLIARDS;
+    sel = (AppMode)((sel + 1) % 3);      // BILLIARD → COMPANION → AI BOX → ...
     if (ampOk) playToneHz(660.0f, 40);   // tick
     drawMenu(sel);
     menuStart = millis();                // user is present: restart the window

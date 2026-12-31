@@ -14,6 +14,7 @@ const App = {
 /* ── helpers ─────────────────────────────────────────────── */
 const $ = (sel) => document.querySelector(sel);
 const el = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 const fmtDate = (epoch) => epoch ? new Date(epoch * 1000).toLocaleString() : "—";
 
@@ -48,8 +49,15 @@ const FSM_LABEL = {
 };
 
 /* ── LIVE tab ────────────────────────────────────────────── */
-function renderLive() {
+async function renderLive() {
   const v = $("#view");
+  // AI box mode has no stream (the recognition pipeline owns the camera):
+  // the Live tab becomes the recognition panel instead.
+  try {
+    const t = await App.api.telemetry();
+    if (t && t.mode === "aibox") return renderAiLive(v);
+  } catch (_) { /* fall through to the normal live view */ }
+
   v.innerHTML = `
     <div class="stream-wrap">
       <img class="live" id="live-img" alt="live table view">
@@ -79,6 +87,61 @@ function renderLive() {
       <span>ToF: <b>${t.tof.dist_mm} mm</b></span>
       <span>Tilt: <b>${t.imu.pitch_deg}° / ${t.imu.roll_deg}°</b></span>
       <span>Battery: <b>${t.battery.pct}%</b></span>`;
+  });
+}
+
+/* ── LIVE tab, AI box mode ───────────────────────────────── */
+function renderAiLive(v) {
+  v.innerHTML = `
+    <div class="ai-panel">
+      <div class="ai-result" id="ai-result">…</div>
+      <div class="telemetry-strip" id="ai-strip"></div>
+      <button class="btn primary" id="ai-identify">Identify</button>
+      <button class="btn" id="ai-teach">Teach this object…</button>
+      <h3 style="margin:14px 0 6px">Taught objects</h3>
+      <div id="ai-objects"></div>
+    </div>`;
+
+  const refresh = async () => {
+    const t = await App.api.telemetry();
+    const ai = t.ai || {};
+    const r = $("#ai-result");
+    if (!r) return;
+    r.innerHTML = ai.busy
+      ? "Looking…"
+      : ai.found
+        ? `Saw: <b>${esc(ai.label)}</b> (${Math.round(ai.confidence * 100)}%)`
+        : ai.color
+          ? `Unknown object (${esc(ai.color)})`
+          : "Show me an object…";
+    $("#ai-strip").innerHTML = `
+      <span>Taught: <b>${ai.objects}</b></span>
+      <span>Battery: <b>${t.battery.pct}%</b></span>`;
+  };
+  every(1500, refresh);
+  refresh();
+
+  $("#ai-identify").onclick = () => App.api.aiRecognize();
+  $("#ai-teach").onclick = async () => {
+    const name = prompt("Name this object (hold it steady 20-40 cm from the lens first):");
+    if (!name || !name.trim()) return;
+    const res = await App.api.aiEnroll(name.trim());
+    if (!res.ok) alert(res.error || "Teach failed: hold the object steady in front of the lens.");
+    renderAiObjects();
+  };
+  renderAiObjects();
+}
+
+async function renderAiObjects() {
+  const box = $("#ai-objects");
+  if (!box) return;
+  const { objects } = await App.api.aiObjects();
+  box.innerHTML = objects.length
+    ? objects.map(o =>
+        `<div class="ai-obj"><span>${esc(o.name)}</span><span class="del" data-id="${o.id}">✕</span></div>`).join("")
+    : `<div class="empty-msg">Nothing taught yet.<br>Hold an object up and tap Teach.</div>`;
+  box.querySelectorAll(".del").forEach(d => {
+    d.onclick = async () => { await App.api.aiDelete(d.dataset.id); renderAiObjects(); };
   });
 }
 

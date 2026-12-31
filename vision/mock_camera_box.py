@@ -34,6 +34,14 @@ Serves the exact same HTTP API the firmware will serve:
     POST /escape/plant_object   -> {"bgr":[b,g,r],"shape","label"} (dev: hold object up)
     POST /escape/remove_object  -> {} (dev: take object away)
 
+    AI recognition box (mirrors firmware /ai/* endpoints):
+    POST /ai/enroll             -> {"name"} -> teach the held-up object
+    GET  /ai/objects            -> {"objects": [{id,name,hue,area}]}
+    DELETE /ai/objects/<id>     -> remove taught object
+    POST /ai/recognize          -> identify what's in view -> {label,color,confidence,found}
+    GET  /ai/recognize          -> last result
+    POST /ai/baseline           -> {} -> re-capture empty-scene reference
+
 Usage:
     python mock_camera_box.py                 # webcam on port 8080
     python mock_camera_box.py --synthetic     # generated pool table, no webcam
@@ -113,6 +121,8 @@ ESC_COLOR_RANGES = {
 
 ESCAPE_DB_DIR = os.path.join(DATA_DIR, "escape")
 ESCAPE_DB_PATH = os.path.join(ESCAPE_DB_DIR, "objects.jsonl")
+AI_DB_DIR = os.path.join(DATA_DIR, "ai")
+AI_DB_PATH = os.path.join(AI_DB_DIR, "objects.jsonl")
 
 # Judge types / verify status strings mirror escape_protocol.h
 ESC_JUDGE_COLOR, ESC_JUDGE_OBJECT, ESC_JUDGE_IMAGENET = "color", "object", "imagenet"
@@ -360,6 +370,14 @@ class BoxState:
             "ring": {"pattern": "off", "rgb": [0, 0, 0]},
         }
         self.load_escape_db()
+
+        # AI recognition box state (mirrors firmware ai_recognition.cpp)
+        self.ai = {
+            "objects": [],              # enrolled: same schema as escape objects
+            "next_id": 1,
+            "last": None,               # {"label","color","confidence","found"}
+        }
+        self.load_ai_db()
         self.battery_pct = 100.0
         self.t0 = time.time()
         self.table_dist_mm = 815       # learned reference
@@ -491,6 +509,69 @@ class BoxState:
             for obj in self.escape["objects"]:
                 f.write(json.dumps(obj) + "\n")
 
+    # ---- ai recognition box (mirrors firmware ai_recognition.cpp) ----
+    def load_ai_db(self):
+        if not os.path.isfile(AI_DB_PATH):
+            return
+        with open(AI_DB_PATH) as f:
+            for line in f:
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                self.ai["objects"].append(obj)
+                self.ai["next_id"] = max(self.ai["next_id"], obj["id"] + 1)
+        if self.ai["objects"]:
+            print(f"[mock] ai DB: {len(self.ai['objects'])} objects loaded")
+
+    def save_ai_db(self):
+        os.makedirs(AI_DB_DIR, exist_ok=True)
+        with open(AI_DB_PATH, "w") as f:
+            for obj in self.ai["objects"]:
+                f.write(json.dumps(obj) + "\n")
+
+    def ai_enroll(self, name):
+        base = self.escape_baseline()
+        frame = self.escape_frame()
+        if base is None or frame is None:
+            return None, "no frame"
+        sig, _ = esc_extract_signature(frame, base)
+        if sig is None:
+            return None, "no object in view"
+        obj = {"id": self.ai["next_id"], "name": name, **sig}
+        with self.lock:
+            self.ai["objects"].append(obj)
+            self.ai["next_id"] += 1
+        self.save_ai_db()
+        self.push_event({"type": "ai_enroll", "detail": f"{obj['id']}:{name}"})
+        print(f"[mock] ai enrolled #{obj['id']} {name!r} hue={sig['hue']} area={sig['area']}")
+        return obj, None
+
+    def ai_recognize(self):
+        base = self.escape_baseline()
+        frame = self.escape_frame()
+        if base is None or frame is None:
+            return None
+        sig, _ = esc_extract_signature(frame, base)
+        best, best_conf = None, 0.0
+        color = "unknown"
+        if sig is not None:
+            color = esc_judge_color(sig)
+            for o in self.ai["objects"]:
+                c = esc_score(sig, o)
+                if c > best_conf:
+                    best, best_conf = o, c
+        found = best is not None and best_conf >= ESCAPE["match_min_conf"]
+        result = {"label": best["name"] if found else "",
+                  "color": color if sig is not None else "",
+                  "confidence": round(best_conf, 3), "found": found}
+        with self.lock:
+            self.ai["last"] = result
+        self.push_event({"type": "ai_recognize" if found else "ai_unknown",
+                         "detail": f"{result['label'] or color} {result['confidence']:.0%}"})
+        print(f"[mock] ai recognize: {result}")
+        return result
+
     def escape_baseline(self):
         """160x120 empty-scene reference in color; captured lazily, refreshable."""
         if self.escape["baseline"] is None:
@@ -599,9 +680,11 @@ class BoxState:
             esc_ring = dict(self.escape["ring"])
             esc_objects = [{"id": o["id"], "name": o["name"], "hue": o["hue"], "area": o["area"]}
                            for o in self.escape["objects"]]
+            ai_last = dict(self.ai["last"]) if self.ai["last"] else None
+            ai_count = len(self.ai["objects"])
         tel = {
             "fw": "stage3-mock",
-            "mode": "billiards",  # boot menu selection (mock always runs billiards)
+            "mode": MOCK_MODE,  # --mode flag; the mock serves all endpoints regardless
             "fsm": fsm,
             "states_captured": counter,
             "latest_state": self.latest_state_url,
@@ -612,6 +695,12 @@ class BoxState:
             "battery": {"pct": round(self.battery_pct, 1), "v_mv": int(3300 + self.battery_pct * 9)},
             "place": place,
             "escape": {"verify": esc_verify, "ring": esc_ring, "objects": esc_objects},
+            "ai": {"objects": ai_count,
+                   "label": (ai_last or {}).get("label", ""),
+                   "color": (ai_last or {}).get("color", ""),
+                   "confidence": (ai_last or {}).get("confidence", 0),
+                   "found": (ai_last or {}).get("found", False),
+                   "busy": False},
             "game": None,
         }
         if g:
@@ -622,6 +711,7 @@ class BoxState:
 
 
 BOX = None  # set in main()
+MOCK_MODE = "billiards"  # set in main() via --mode
 
 
 # ── HTTP handler ──────────────────────────────────────────────────────────────
@@ -700,6 +790,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"status": "none"})
             return self._json({k: v.get(k) for k in
                                ("status", "label", "confidence", "judge", "target")})
+        if path == "/ai/objects":
+            with BOX.lock:
+                objs = [{"id": o["id"], "name": o["name"], "hue": o["hue"], "area": o["area"]}
+                        for o in BOX.ai["objects"]]
+            return self._json({"objects": objs})
+        if path == "/ai/recognize":
+            with BOX.lock:
+                last = dict(BOX.ai["last"]) if BOX.ai["last"] else None
+            if not last:
+                return self._json({"status": "done", "label": "", "color": "",
+                                   "confidence": 0, "found": False})
+            return self._json({"status": "done", **last})
         if path == "/selftest":
             with BOX.lock:
                 have_frame = BOX.latest_jpeg is not None
@@ -912,6 +1014,33 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[mock] escape baseline recaptured: {ok}")
             return self._json({"ok": ok})
 
+        # ── ai recognition box (mirrors firmware http_api.cpp /ai/* endpoints) ──
+        if u.path == "/ai/enroll":
+            name = str(body.get("name", "")).strip()
+            if not name:
+                return self._json({"ok": False, "error": "name required"}, 400)
+            if len(BOX.ai["objects"]) >= 24:
+                return self._json({"ok": False, "status": "full",
+                                   "error": "object DB full (24)"}, 400)
+            obj, err = BOX.ai_enroll(name[:23])
+            if obj is None:
+                return self._json({"ok": False, "status": "no_object", "error": err}, 400)
+            return self._json({"ok": True, "status": "ok", "id": obj["id"],
+                               "name": obj["name"], "hue": obj["hue"], "area": obj["area"]})
+
+        if u.path == "/ai/recognize":
+            result = BOX.ai_recognize()
+            if result is None:
+                return self._json({"ok": False, "error": "no frame"}, 400)
+            return self._json({"ok": True, **result})
+
+        if u.path == "/ai/baseline":
+            with BOX.lock:
+                BOX.escape["baseline"] = None   # shared scene baseline (mock)
+            ok = BOX.escape_baseline() is not None
+            print(f"[mock] ai baseline recaptured: {ok}")
+            return self._json({"ok": ok})
+
         if u.path == "/escape/plant_object":  # dev helper: hold an object up
             bgr = body.get("bgr", [200, 200, 200])
             shape = str(body.get("shape", "circle"))
@@ -1018,6 +1147,20 @@ class Handler(BaseHTTPRequestHandler):
     # -- DELETE --
     def do_DELETE(self):
         u = urlparse(self.path)
+        if u.path.startswith("/ai/objects/"):
+            try:
+                oid = int(u.path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._json({"ok": False, "error": "bad id"}, 400)
+            with BOX.lock:
+                before = len(BOX.ai["objects"])
+                BOX.ai["objects"] = [o for o in BOX.ai["objects"] if o["id"] != oid]
+                removed = len(BOX.ai["objects"]) < before
+            if removed:
+                BOX.save_ai_db()
+                print(f"[mock] ai object #{oid} deleted")
+                return self._json({"ok": True})
+            return self._json({"ok": False, "error": "not found"}, 404)
         if u.path.startswith("/escape/objects/"):
             try:
                 oid = int(u.path.rsplit("/", 1)[1])
@@ -1036,12 +1179,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global BOX
+    global BOX, MOCK_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--synthetic", action="store_true",
                     help="use a generated pool-table scene instead of the webcam")
+    ap.add_argument("--mode", default="billiards",
+                    choices=["billiards", "companion", "aibox"],
+                    help="value reported as telemetry mode (lets the web app show "
+                         "its mode-specific UI; all endpoints stay enabled, the "
+                         "mock always serves everything)")
     args = ap.parse_args()
+    MOCK_MODE = args.mode
 
     os.makedirs(SHOTS_DIR, exist_ok=True)
     BOX = BoxState(synthetic=args.synthetic)

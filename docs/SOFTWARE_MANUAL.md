@@ -86,7 +86,8 @@ Final card layout:
 /www/         index.html, app.js, api.js, style.css, icons, manifest
 /shots/       (created automatically — captured states)
 /logs/        (created automatically — game logs)
-/models/  /audio/   (Stage 2 features, optional)
+/models/      (created automatically — AI box object DB; optional TFLite model)
+/audio/       (optional — spoken lines + sound effect WAVs, scripts/make_audio.sh)
 ```
 
 ### 2.7 Phone setup (nothing to install, ~2 min)
@@ -129,10 +130,11 @@ At power-on the box shows a mode menu on the OLED before anything else starts:
 |------|------------|
 | **1 BILLIARD** | The pool-table recorder: WiFi AP + web app + auto-capture (everything in this manual) |
 | **2 COMPANION** | The Escape Game perception box: enrolls and recognizes objects held in front of the lens, drives the LED ring and spoken feedback for the escape game, and serves the `/escape/*` endpoints below. Full guide: `docs/ESCAPE_GAME.md` |
+| **3 AI BOX** | The offline object-recognition box: teach it objects by holding them up, then it names what it sees (OLED + ring color + sound effect). No internet needed. See 3.6 |
 
 Use the **side button** (D7):
 
-- **Short press** (tap): switch between the two modes. The LED ring previews the highlighted mode (green = billiard, blue = companion), so the menu works even with no OLED attached.
+- **Short press** (tap): switch between the three modes. The LED ring previews the highlighted mode (green = billiard, blue = companion, purple = AI box), so the menu works even with no OLED attached.
 - **Long press** (hold ~1 s): validate the highlighted mode (confirmation chime + green flash), then the box boots into it.
 
 To get back to the menu later: **hold the side button ~3 s** at any time in billiards mode and the box reboots into the menu. In companion mode, a long press does the same.
@@ -187,6 +189,19 @@ The Remote buzzes when the box confirms a score change. Scoring keys only work w
 
 Compatibility note: the box heartbeat grew score fields, so flash **box and Remote together**. An old Stage 1A Remote still works with the new box firmware for plain key events, it just shows no scoreboard.
 
+### 3.6 AI Box mode (offline object recognition)
+
+Pick **AI BOX** on the boot menu. Everything runs on the box, no internet needed:
+
+1. **Teach it objects first.** Hold one object steady 20–40 cm in front of the lens. In the app (Live tab in AI mode), tap **Teach this object…** and type a name ("spoon", "red key"). Repeat for each object you want it to know (up to 24). The list shows everything taught; ✕ removes one.
+2. **Recognize.** Hold any object up again. After ~1.5 s the box says what it sees: the OLED shows the name (or "unknown" + the color it saw), the LED ring lights in the object's color, and it plays a sound effect (found = happy, unknown = sad trombone-ish chime). You can also tap **Identify** in the app or short-press the side button.
+3. **How it works:** the box remembers each taught object as a color + shape signature and matches what it sees against them. It recognizes **taught objects only**. Best results: matte objects with distinct colors/shapes, steady lighting, plain background.
+
+Optional extras:
+
+- **Sound effects:** the box plays `/audio/found.wav` and `/audio/unknown.wav` from the SD card if present (chime fallback otherwise). Generate them with `scripts/make_audio.sh` (see 3.5-era audio recipe in `docs/ESCAPE_GAME.md` §4).
+- **Tier 2 (general classifier, stub):** `scripts/fetch_models.sh` downloads a MobileNet imagenet model for the SD card `/models/` folder. The box detects it at boot and reports it in telemetry as `present(stub)`; running it is future work and needs the `Arduino_TensorFlowLite` library. The built-in teach-and-recognize above needs none of this.
+
 ## 4. HTTP API reference
 
 Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision/mock_camera_box.py`) implements the identical API for development.
@@ -218,8 +233,13 @@ Served by the box on port 80 (MJPEG stream on port 81). The mock server (`vision
 | `/escape/verify` | POST/GET | COMPANION only: `{judge, target, timeout_ms?}` arms judging; GET polls `{status, label, confidence}` |
 | `/escape/ring` | POST | COMPANION only: `{pattern, rgb}` LED ring override |
 | `/escape/baseline` | POST | COMPANION only: re-capture the empty-scene recognition baseline |
+| `/ai/enroll` | POST | AI BOX only: `{name}` → teach the held object, returns `{id, name, hue, area}` |
+| `/ai/objects` | GET | AI BOX only: taught object list |
+| `/ai/objects/<id>` | DELETE | AI BOX only: remove one taught object |
+| `/ai/recognize` | POST/GET | AI BOX only: POST identifies what's in view; GET returns the last result |
+| `/ai/baseline` | POST | AI BOX only: re-capture the empty-scene baseline |
 
-In COMPANION mode `/frame` and `/stream` are disabled (the escape judge owns the camera), and `/telemetry` gains an `escape` block (verify status, ring, object list).
+In COMPANION mode `/frame` and `/stream` are disabled (the escape judge owns the camera), and `/telemetry` gains an `escape` block (verify status, ring, object list). In AI BOX mode they are disabled for the same reason, and `/telemetry` gains an `ai` block (object count, last label/color/confidence).
 
 ## 5. Development without hardware (optional — not needed to use the box)
 
@@ -265,7 +285,7 @@ python3 scripts/apply_manual_branding.py
 
 ## 9. Roadmap (next sessions)
 
-- **Escape Game / Companion mode** (landed, pending first compile + hardware): COMPANION boot mode runs the full escape box firmware (`escape.cpp` + `recognize.cpp`): object enrollment, camera judging, LED ring and spoken feedback, `/escape/*` endpoints, ESP-NOW `escape_protocol.h` link to the Stage 4 Remote sketch. Guide: `docs/ESCAPE_GAME.md`. Remaining: Arduino IDE compile pass, on-hardware tuning of the recognition thresholds (validated in the mock), spoken-line WAV set.
-- **AI Object Recognition Box**: VLM HTTPS POST of a captured frame, spoken answer via the speaker.
+- **Escape Game / Companion mode** (landed, pending first compile + hardware): COMPANION boot mode runs the full escape box firmware (`escape.cpp` + `recognize.cpp`): object enrollment, camera judging, LED ring and spoken feedback, `/escape/*` endpoints, ESP-NOW `escape_protocol.h` link to the Stage 4 Remote sketch. Guide: `docs/ESCAPE_GAME.md`. Remaining: Arduino IDE compile pass, on-hardware tuning of the recognition thresholds (validated in the mock).
+- **AI Object Recognition Box** (landed, pending first compile + hardware): AI BOX boot mode, fully offline teach-and-recognize (`ai_recognition.cpp`, `/ai/*` endpoints, web app AI panel). Tier 2 TFLite imagenet = documented stub (`scripts/fetch_models.sh`).
+- **Stage 3 Score Remote** (landed, pending first compile + hardware): `firmware/Remote_C6/Stage3_Score_Remote/` — OLED scoreboard + score buttons with box-side scoring (see 3.5).
 - **Real ball tracking**: per-ball positions, pocket detection, 4-corner homography warp (math already prototyped in `vision/billiards_tracker.py`).
-- **Stage 3 Remote sketch**: score buttons and scoreboard on the Remote OLED.
