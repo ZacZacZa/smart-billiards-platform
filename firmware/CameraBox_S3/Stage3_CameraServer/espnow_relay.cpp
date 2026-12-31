@@ -15,6 +15,7 @@
 #include <esp_wifi.h>
 #include "shared.h"
 #include "escape_protocol.h"
+#include "score_logic.h"
 
 enum MsgType : uint8_t {
   MSG_STATE_HEARTBEAT = 1,
@@ -22,6 +23,11 @@ enum MsgType : uint8_t {
   MSG_ACK             = 3
 };
 
+// DiagPacket: the Stage 1C layout (25 bytes) grew p1/p2/gameElapsedSec for the
+// Stage 3 Remote scoreboard (31 bytes). New fields are APPENDED, so the legacy
+// layout is a strict prefix and old Remotes keep working (keys still land as
+// events); the receiver accepts both sizes. Still well clear of EscapePacket
+// (54 bytes), which is how receivers tell the families apart.
 typedef struct __attribute__((packed)) {
   uint8_t  senderRole;   // 1 = Remote, 2 = Camera Box
   uint8_t  msgType;
@@ -35,12 +41,21 @@ typedef struct __attribute__((packed)) {
   int16_t  rollDeg10;
   uint8_t  hwFlags;
   uint16_t shotCount;
+  // ── Stage 3 additions (scoreboard heartbeat) ──
+  uint16_t p1;
+  uint16_t p2;
+  uint16_t gameElapsedSec;   // 0 when no game is active
 } DiagPacket;
+
+#define LEGACY_DIAG_LEN 25   // Stage 1C DiagPacket without the score fields
+static_assert(sizeof(DiagPacket) != sizeof(EscapePacket),
+              "DiagPacket and EscapePacket must stay distinguishable by length");
 
 static const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 static DiagPacket txPkt = {};
 static uint32_t   lastHeartbeatMs = 0;
+static ScoreUndo  s_scoreUndo = {};
 static volatile bool     gotRemotePkt = false;
 static volatile char     remoteKey = 0;
 static volatile bool     remoteBtn = false;
@@ -62,9 +77,9 @@ static void onDataRecv(const uint8_t* mac, const uint8_t* data, int len) {
     }
     return;
   }
-  if (len != sizeof(DiagPacket)) return;
-  DiagPacket tmp;
-  memcpy(&tmp, data, sizeof(DiagPacket));
+  if (len != sizeof(DiagPacket) && len != LEGACY_DIAG_LEN) return;
+  DiagPacket tmp = {};
+  memcpy(&tmp, data, len < (int)sizeof(DiagPacket) ? len : (int)sizeof(DiagPacket));
   if (tmp.senderRole != 1) return;  // only the Remote
   lastRemoteRxMs = millis();
   gotRemotePkt = true;
@@ -104,20 +119,46 @@ void espNowHeartbeat() {
     txPkt.rollDeg10  = 0;
     txPkt.hwFlags    = (s.gameActive ? 0x10 : 0) | (s.mountOk ? 0x04 : 0);
     txPkt.shotCount  = s.statesCaptured;
+    txPkt.p1         = s.p1;
+    txPkt.p2         = s.p2;
+    txPkt.gameElapsedSec = s.gameActive
+        ? (uint16_t)min((uint32_t)65535, (millis() - s.gameStartMs) / 1000) : 0;
     esp_now_send(BROADCAST_MAC, (const uint8_t*)&txPkt, sizeof(txPkt));
   }
 }
 
 void espNowTick() {
-  // consume remote inputs → events
+  // consume remote inputs → events (+ score bumps during an active game)
   if (gotRemotePkt) {
     gotRemotePkt = false;
-    char detail[8] = "";
     if (remoteKey) {
-      detail[0] = remoteKey;
-      detail[1] = 0;
+      char k = remoteKey;
       remoteKey = 0;
-      pushEvent("remote_key", detail);
+      bool handled = false;
+      if (scoreIsScoreKey(k)) {
+        // apply to the game score on the box itself: works with no phone
+        bool changed = false;
+        uint16_t p1 = 0, p2 = 0;
+        if (xSemaphoreTake(stateMux, pdMS_TO_TICKS(10)) == pdTRUE) {
+          if (g_state.gameActive) {
+            changed = scoreApplyKey(&g_state.p1, &g_state.p2, k, &s_scoreUndo);
+            p1 = g_state.p1;
+            p2 = g_state.p2;
+          }
+          xSemaphoreGive(stateMux);
+        }
+        if (changed) {
+          char detail[24];
+          snprintf(detail, sizeof(detail), "p1:%u,p2:%u", p1, p2);
+          pushEvent("score", detail);
+          lastHeartbeatMs = 0;      // force the next heartbeat out now
+          handled = true;
+        }
+      }
+      if (!handled) {
+        char detail[2] = { k, 0 };
+        pushEvent("remote_key", detail);
+      }
     }
     if (remoteBtn) {
       remoteBtn = false;

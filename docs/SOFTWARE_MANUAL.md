@@ -169,9 +169,23 @@ If the box is tilted more than ~10° or the laser distance is outside 300–2500
 2. The live view appears with the saved photo as a semi-transparent ghost (opacity slider).
 3. Move the balls to match. The box continuously compares the live view with the target; when the layout matches it plays a lock-in chime, turns the ring green, and the OLED shows `PLACE LOCKED!`.
 
-### 3.5 The Remote (Stage 1 firmware)
+### 3.5 The Remote (scoreboard + score buttons)
 
-The Stage 1A Remote links over ESP-NOW: its keypresses reach the app (Settings → events), and the box heartbeat carries the state count. A dedicated Stage 3 Remote sketch (score buttons, OLED scoreboard) is planned future work.
+Flash `firmware/Remote_C6/Stage3_Score_Remote/Stage3_Score_Remote.ino` on the Remote (same Arduino IDE flow as the box, but board **XIAO_ESP32C6**, USB CDC On Boot Enabled, libraries: `U8g2` and `Keypad`).
+
+Once powered, the Remote's OLED is a live scoreboard fed by the box over ESP-NOW: game timer, states captured, link status, and the score in big digits. The keypad keeps score **without any phone** (the box applies the bumps and the app just reflects them):
+
+| Key | Action |
+|---|---|
+| `1` / `2` | P1 / P2 score **+1** |
+| `4` / `5` | P1 / P2 score **−1** |
+| `D` | **Undo** the last bump |
+| `*` / `#` / other keys | Event to the app (Settings → events) |
+| D1 side button | Event to the app |
+
+The Remote buzzes when the box confirms a score change. Scoring keys only work while a game is active; start/end games from the app as usual.
+
+Compatibility note: the box heartbeat grew score fields, so flash **box and Remote together**. An old Stage 1A Remote still works with the new box firmware for plain key events, it just shows no scoreboard.
 
 ## 4. HTTP API reference
 
